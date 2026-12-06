@@ -81,7 +81,7 @@ import kotlin.random.Random
 
 val labelStyle = TextStyle(
     color = Color.White,
-    fontSize = 11.sp,
+    fontSize = 13.sp,
     fontWeight = FontWeight.Bold,
     textAlign = TextAlign.Center,
     shadow = Shadow(Color.Black.copy(alpha = 0.85f), Offset(0f, 2f), 3f),

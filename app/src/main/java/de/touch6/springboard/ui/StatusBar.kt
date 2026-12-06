@@ -16,15 +16,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
@@ -53,28 +51,29 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val barText = TextStyle(color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+private val barText = TextStyle(color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
 
 @Composable
-fun StatusBar(carrier: String = "iPod") {
+fun StatusBar() {
     val time by rememberClock()
     val battery by rememberBattery()
     val wifi by rememberWifiLevel()
+    // Die Leiste liegt neben der Selfie-Kamera – so hoch wie die Aussparung, mindestens 20dp.
+    val cutout = WindowInsets.displayCutout.asPaddingValues().calculateTopPadding()
+    val barHeight = if (cutout > 20.dp) cutout else 20.dp
 
     Box(
         Modifier
             .fillMaxWidth()
             .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.8f), Color.Black.copy(alpha = 0.6f))))
-            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Top))
-            .height(20.dp)
-            .padding(horizontal = 6.dp)
+            .height(barHeight)
+            .padding(horizontal = 10.dp)
     ) {
         Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
-            Label(carrier)
-            Spacer(Modifier.width(5.dp))
+            Label(time)
+            Spacer(Modifier.width(6.dp))
             WifiIcon(wifi)
         }
-        Label(time, Modifier.align(Alignment.Center))
         Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
             if (battery.charging) {
                 ChargingBolt()
@@ -93,7 +92,7 @@ private fun Label(text: String, modifier: Modifier = Modifier) = BasicText(text,
 @Composable
 private fun WifiIcon(level: Int) {
     if (level < 0) return
-    Canvas(Modifier.size(width = 15.dp, height = 11.dp)) {
+    Canvas(Modifier.size(width = 17.dp, height = 12.dp)) {
         val cx = size.width / 2
         val cy = size.height
         val stroke = size.height / 4.2f
@@ -116,7 +115,7 @@ private fun WifiIcon(level: Int) {
 
 @Composable
 private fun BatteryIcon(level: Float) {
-    Canvas(Modifier.size(width = 24.dp, height = 11.dp)) {
+    Canvas(Modifier.size(width = 26.dp, height = 12.dp)) {
         val nub = 2.dp.toPx()
         val sw = 1.dp.toPx()
         val bodyW = size.width - nub
