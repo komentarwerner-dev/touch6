@@ -25,11 +25,13 @@ class IconLoader(private val context: Context, private val themeManager: ThemeMa
     @Volatile private var generation = 0
     @Volatile private var theme: ThemeData = ThemeData.EMPTY
     @Volatile private var pack: IconPack? = null
+    @Volatile private var matches: Map<String, ThemeMatch> = emptyMap()
 
-    fun configure(theme: ThemeData, pack: IconPack?) {
+    fun configure(theme: ThemeData, pack: IconPack?, matches: Map<String, ThemeMatch>) {
         generation++
         this.theme = theme
         this.pack = pack
+        this.matches = matches
         cache.clear()
     }
 
@@ -45,9 +47,28 @@ class IconLoader(private val context: Context, private val themeManager: ThemeMa
     }
 
     private fun fromTheme(entry: AppEntry): Bitmap? {
-        val files = theme.iconFiles
-        val uri = files[entry.packageName.lowercase()] ?: files[entry.label.lowercase()] ?: return null
-        return themeManager.decode(uri, SIZE, software = true)
+        val uri = matches[entry.key]?.iconUri ?: return null
+        val bmp = themeManager.decode(uri, SIZE, software = true) ?: return null
+        return if (hasOpaqueCorners(bmp)) roundCorners(bmp) else bmp
+    }
+
+    /** Eckige Icons (z. B. JPGs ohne Transparenz) bekommen die typischen runden Ecken. */
+    private fun hasOpaqueCorners(b: Bitmap): Boolean {
+        if (!b.hasAlpha()) return true
+        val m = 1
+        return listOf(b.getPixel(m, m), b.getPixel(b.width - 1 - m, m), b.getPixel(m, b.height - 1 - m))
+            .all { (it ushr 24) > 200 }
+    }
+
+    private fun roundCorners(src: Bitmap): Bitmap {
+        val s = SIZE
+        val sf = s.toFloat()
+        val out = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out)
+        val r = sf * 0.175f
+        c.clipPath(Path().apply { addRoundRect(0f, 0f, sf, sf, r, r, Path.Direction.CW) })
+        c.drawBitmap(src, null, android.graphics.Rect(0, 0, s, s), Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+        return out
     }
 
     private fun fromPack(entry: AppEntry): Bitmap? =

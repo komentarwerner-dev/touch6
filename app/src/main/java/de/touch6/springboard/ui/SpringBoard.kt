@@ -105,8 +105,12 @@ fun SpringBoard(state: LauncherState, onPickFolder: () -> Unit) {
     val theme = state.theme
 
     val dockApps = remember(apps, dockKeys) { dockKeys.mapNotNull { k -> apps.firstOrNull { it.key == k } } }
-    val pages = remember(apps, dockKeys) {
-        apps.filter { it.key !in dockKeys }.chunked(COLUMNS * ROWS).ifEmpty { listOf(emptyList()) }
+    val matches = state.matches
+    val pages = remember(apps, dockKeys, matches) {
+        apps.filter { it.key !in dockKeys }
+            // Apps mit iOS-Gegenstück zuerst, in der gewohnten Reihenfolge – danach alphabetisch
+            .sortedWith(compareBy({ matches[it.key]?.order ?: Int.MAX_VALUE }, { state.labelOf(it).lowercase() }))
+            .chunked(COLUMNS * ROWS).ifEmpty { listOf(emptyList()) }
     }
     val pagerState = rememberPagerState { pages.size }
 
@@ -151,7 +155,7 @@ fun SpringBoard(state: LauncherState, onPickFolder: () -> Unit) {
         val inDock = state.isInDock(app)
         val la = context.getSystemService(LauncherApps::class.java)
         ClassicAlert(
-            title = app.label,
+            title = state.labelOf(app),
             buttons = buildList {
                 if (inDock) add(AlertButton("Aus dem Dock nehmen") { state.toggleDock(app); menuFor = null })
                 else if (!state.dockFull()) add(AlertButton("Ins Dock legen") { state.toggleDock(app); menuFor = null })
@@ -320,12 +324,13 @@ private fun AppIcon(
 ) {
     val context = LocalContext.current
     val view = LocalView.current
-    val bitmap by produceState(state.icons.peek(entry.key), entry.key, state.theme) {
+    val bitmap by produceState(state.icons.peek(entry.key), entry.key, state.iconVersion) {
         value = withContext(Dispatchers.IO) { state.icons.load(entry) }
     }
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     var bounds by remember { mutableStateOf(Rect.Zero) }
+    val label = state.labelOf(entry)
 
     Column(
         Modifier
@@ -342,7 +347,7 @@ private fun AppIcon(
             val bmp = bitmap
             if (bmp != null) {
                 Image(
-                    bmp, entry.label, Modifier.fillMaxSize(),
+                    bmp, label, Modifier.fillMaxSize(),
                     colorFilter = if (pressed) ColorFilter.tint(Color.Black.copy(alpha = 0.4f), BlendMode.SrcAtop) else null,
                 )
             } else {
@@ -356,13 +361,13 @@ private fun AppIcon(
             Box(Modifier.width(iconSize).height(iconSize * 0.32f)) {
                 bitmap?.let { Reflection(it, Modifier.fillMaxSize()) }
                 BasicText(
-                    entry.label, Modifier.fillMaxWidth().padding(top = 3.dp),
+                    label, Modifier.fillMaxWidth().padding(top = 3.dp),
                     style = labelStyle, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
         } else {
             BasicText(
-                entry.label, Modifier.fillMaxWidth().padding(top = 4.dp),
+                label, Modifier.fillMaxWidth().padding(top = 4.dp),
                 style = labelStyle, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }

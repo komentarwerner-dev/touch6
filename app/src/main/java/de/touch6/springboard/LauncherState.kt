@@ -10,6 +10,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 class LauncherState(context: Context) {
+    private val matcher = ThemeMatcher(context)
+    private var pack: IconPack? = null
     private val prefs = context.getSharedPreferences("springboard", Context.MODE_PRIVATE)
     private val repo = AppRepository(context)
     val themeManager = ThemeManager(context)
@@ -19,6 +21,13 @@ class LauncherState(context: Context) {
     var theme by mutableStateOf(ThemeData.EMPTY); private set
     var dock by mutableStateOf<List<String>>(emptyList()); private set
     var homePresses by mutableIntStateOf(0)
+
+    /** Theme-Zuordnungen (App-Key → iOS-Icon/-Name). */
+    var matches by mutableStateOf<Map<String, ThemeMatch>>(emptyMap()); private set
+    /** Wird erhöht, wenn Icons neu geladen werden müssen. */
+    var iconVersion by mutableIntStateOf(0); private set
+
+    fun labelOf(app: AppEntry): String = matches[app.key]?.label ?: app.label
 
     init {
         prefs.getString("dock", null)?.let { saved ->
@@ -32,6 +41,14 @@ class LauncherState(context: Context) {
         if (!prefs.contains("dock") && loaded.isNotEmpty()) {
             saveDock(withContext(Dispatchers.IO) { repo.defaultDock(loaded) })
         }
+        rematch()
+    }
+
+    private suspend fun rematch() {
+        val m = withContext(Dispatchers.IO) { matcher.match(apps, theme.iconFiles) }
+        icons.configure(theme, pack, m)
+        matches = m
+        iconVersion++
     }
 
     suspend fun reloadTheme() {
@@ -39,8 +56,9 @@ class LauncherState(context: Context) {
             val p = themeManager.loadIconPack()
             p to themeManager.load(p)
         }
-        icons.configure(data, pack)
+        this.pack = pack
         theme = data
+        rematch()
     }
 
     suspend fun setThemeFolder(uri: Uri) {
