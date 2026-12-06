@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -93,7 +94,7 @@ class IconEnv(
     val appsByKey: Map<String, AppEntry>,
     val iconSize: Dp,
     val editing: Boolean,
-    val onOpenFolder: (FolderItem) -> Unit,
+    val onOpenFolder: (FolderItem, Rect) -> Unit,
 )
 
 /** Ein Platz im Raster, im Dock oder im Ordner. */
@@ -173,36 +174,50 @@ fun rememberIcon(entry: AppEntry, state: LauncherState): ImageBitmap? {
 fun AppEntry.isDeletable(): Boolean =
     (info.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) == 0
 
-/** Ordner-Icon: dunkle Mulde mit bis zu neun Mini-Icons. */
+/** Ordner-Icon: dunkle, eingelassene Mulde mit bis zu neun Mini-Icons. */
 @Composable
 fun FolderIcon(folder: FolderItem, env: IconEnv, showLabel: Boolean = true, highlight: Boolean = false) {
     val iconSize = env.iconSize
     val shape = RoundedCornerShape(iconSize * 0.175f)
+    var bounds by remember { mutableStateOf(Rect.Zero) }
     Column(
         Modifier
-            .width(iconSize + 22.dp)
+            .width(iconSize + 30.dp)
             .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }, enabled = !env.editing) {
-                env.onOpenFolder(folder)
+                env.onOpenFolder(folder, bounds)
             },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
             Modifier
                 .size(iconSize)
+                .onGloballyPositioned { bounds = it.boundsInRoot() }
                 .wiggle(env.editing, folder.id.hashCode())
-                .graphicsLayer { if (highlight) { scaleX = 1.18f; scaleY = 1.18f } }
+                .graphicsLayer { if (highlight) { scaleX = 1.2f; scaleY = 1.2f } }
                 .clip(shape)
-                .background(Brush.verticalGradient(listOf(Color.Black.copy(0.55f), Color.Black.copy(0.3f))))
-                .border(1.dp, Brush.verticalGradient(listOf(Color.Black.copy(0.5f), Color.White.copy(0.35f))), shape)
-                .padding(iconSize * 0.1f)
+                .background(Color.Black.copy(alpha = 0.42f))
         ) {
-            val mini = (iconSize * 0.8f - iconSize * 0.08f) / 3
-            Column {
+            // Innenschatten oben, Lichtkante unten → wirkt eingelassen
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = 0.55f),
+                        0.22f to Color.Transparent,
+                        0.9f to Color.Transparent,
+                        1f to Color.White.copy(alpha = 0.18f),
+                    )
+                )
+            )
+            Box(Modifier.fillMaxSize().border(1.dp, Brush.verticalGradient(listOf(Color.Black.copy(0.6f), Color.White.copy(0.45f))), shape))
+            val pad = iconSize * 0.13f
+            val gap = iconSize * 0.05f
+            val mini = (iconSize - pad * 2 - gap * 2) / 3
+            Column(Modifier.padding(pad)) {
                 folder.apps.take(9).chunked(3).forEachIndexed { r, row ->
-                    if (r > 0) Spacer(Modifier.height(iconSize * 0.04f))
+                    if (r > 0) Spacer(Modifier.height(gap))
                     Row {
                         row.forEachIndexed { c, key ->
-                            if (c > 0) Spacer(Modifier.width(iconSize * 0.04f))
+                            if (c > 0) Spacer(Modifier.width(gap))
                             val app = env.appsByKey[key]
                             Box(Modifier.size(mini)) {
                                 if (app != null) rememberIcon(app, env.state)?.let {

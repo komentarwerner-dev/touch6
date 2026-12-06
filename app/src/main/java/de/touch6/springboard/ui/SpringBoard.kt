@@ -58,6 +58,10 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.toSize
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -140,6 +144,7 @@ fun SpringBoard(state: LauncherState, onPickFolder: () -> Unit) {
 
     var editing by remember { mutableStateOf(false) }
     var openFolderId by remember { mutableStateOf<String?>(null) }
+    var folderAnchor by remember { mutableStateOf(Rect.Zero) }
     var menuFor by remember { mutableStateOf<AppEntry?>(null) }
     var showSettings by remember { mutableStateOf(false) }
     var showPacks by remember { mutableStateOf(false) }
@@ -208,7 +213,7 @@ fun SpringBoard(state: LauncherState, onPickFolder: () -> Unit) {
         val slop = with(density) { 10.dp.toPx() }
         if (openFolder != null) {
             val g = geo.folderGrid ?: return null
-            if (!g.contains(pos)) return null
+            if (!g.contains(pos) || geo.folderPanel?.contains(pos) != true) return null
             val rows = ((openFolder.apps.size + COLUMNS - 1) / COLUMNS).coerceAtLeast(1)
             val col = ((pos.x - g.left) / (g.width / COLUMNS)).toInt().coerceIn(0, COLUMNS - 1)
             val row = ((pos.y - g.top) / (g.height / rows)).toInt().coerceIn(0, rows - 1)
@@ -372,7 +377,7 @@ fun SpringBoard(state: LauncherState, onPickFolder: () -> Unit) {
 
     fun onTapEditing(hit: Hit, pos: Offset) {
         when (val item = hit.item) {
-            is FolderItem -> openFolderId = item.id
+            is FolderItem -> { folderAnchor = hit.iconRect; openFolderId = item.id }
             is AppItem -> {
                 val app = appsByKey[item.key] ?: return
                 val badge = with(density) { 20.dp.toPx() }
@@ -452,7 +457,7 @@ fun SpringBoard(state: LauncherState, onPickFolder: () -> Unit) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val iconSize = min(maxWidth * (57f / 320f), 76.dp)
             geo.iconPx = with(density) { iconSize.toPx() }
-            val env = IconEnv(state, appsByKey, iconSize, editing) { openFolderId = it.id }
+            val env = IconEnv(state, appsByKey, iconSize, editing) { f, r -> folderAnchor = r; openFolderId = f.id }
 
             Column(Modifier.fillMaxSize()) {
                 StatusBar()
@@ -477,7 +482,7 @@ fun SpringBoard(state: LauncherState, onPickFolder: () -> Unit) {
             }
 
             if (openFolder != null) {
-                FolderOverlay(openFolder, env, theme.linen, geo, onClose = { openFolderId = null })
+                FolderOverlay(openFolder, env, theme.linen, geo, folderAnchor, onClose = { openFolderId = null })
             }
 
             // Das Icon unter dem Finger
@@ -489,7 +494,7 @@ fun SpringBoard(state: LauncherState, onPickFolder: () -> Unit) {
                         .offset { IntOffset((drag.pos.x - half - labelPad).roundToInt(), (drag.pos.y - half).roundToInt()) }
                         .graphicsLayer { scaleX = 1.15f; scaleY = 1.15f; alpha = 0.9f }
                 ) {
-                    ItemView(item, IconEnv(state, appsByKey, iconSize, false) {}, showLabel = false)
+                    ItemView(item, IconEnv(state, appsByKey, iconSize, false) { _, _ -> }, showLabel = false)
                 }
             }
         }
@@ -651,72 +656,117 @@ private fun GlassShelf(modifier: Modifier) {
     }
 }
 
-/** Geöffneter Ordner: abgedunkelter Hintergrund, Stoff-Panel mit Namen und Apps. */
+/** Geöffneter Ordner: Stoff-Panel direkt unter (oder über) dem Ordner, mit Pfeilspitze. */
 @Composable
 private fun FolderOverlay(
     folder: FolderItem,
     env: IconEnv,
     linen: ImageBitmap?,
     geo: Geometry,
+    anchor: Rect,
     onClose: () -> Unit,
 ) {
+    val density = LocalDensity.current
     val linenBrush = rememberLinenBrush(linen)
     DisposableEffect(Unit) { onDispose { geo.folderPanel = null; geo.folderGrid = null } }
     val nameStyle = TextStyle(
         color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
         shadow = Shadow(Color.Black.copy(0.8f), Offset(0f, 2f), 2f),
     )
-    Box(
+    val panelColor = Color(0xFF3E4146)
+
+    BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.55f))
+            .background(Color.Black.copy(alpha = 0.45f))
             .pointerInput(Unit) { detectTapGestures { onClose() } }
     ) {
+        val screenH = constraints.maxHeight.toFloat()
+        val rows = ((folder.apps.size + COLUMNS - 1) / COLUMNS).coerceAtLeast(1)
+        val cellH = env.iconSize + 34.dp
+        val headerH = if (env.editing) 60.dp else 50.dp
+        val contentH = headerH + cellH * rows + 24.dp
+        val maxH = with(density) { (screenH * 0.62f).toDp() }
+        val panelH = if (contentH < maxH) contentH else maxH
+        val notchW = 26.dp
+        val notchH = 11.dp
+
+        val panelPx = with(density) { panelH.toPx() }
+        val notchPx = with(density) { notchH.toPx() }
+        val labelPx = with(density) { 24.dp.toPx() }
+        val below = anchor.bottom + labelPx + notchPx + panelPx <= screenH - with(density) { 16.dp.toPx() }
+        val topPx = if (below) anchor.bottom + labelPx + notchPx
+                    else (anchor.top - notchPx - panelPx).coerceAtLeast(0f)
+        val notchX = anchor.center.x - with(density) { notchW.toPx() } / 2
+        val notchY = if (below) topPx - notchPx else topPx + panelPx
+
         Column(
             Modifier
-                .align(Alignment.Center)
+                .offset { IntOffset(0, topPx.roundToInt()) }
                 .fillMaxWidth()
+                .height(panelH)
                 .onGloballyPositioned { geo.folderPanel = it.boundsInRoot() }
                 .background(linenBrush)
                 .pointerInput(Unit) { detectTapGestures { } } // Tipp aufs Panel schließt nicht
         ) {
-            Box(Modifier.fillMaxWidth().height(6.dp).background(Brush.verticalGradient(listOf(Color.Black.copy(0.6f), Color.Transparent))))
-            if (env.editing) {
-                BasicTextField(
-                    value = folder.name,
-                    onValueChange = { env.state.renameFolder(folder.id, it) },
-                    textStyle = TextStyle(color = Color(0xFF222222), fontSize = 20.sp, fontWeight = FontWeight.Bold),
-                    singleLine = true,
-                    cursorBrush = SolidColor(Color(0xFF3A6BD8)),
-                    modifier = Modifier
-                        .padding(horizontal = 18.dp, vertical = 8.dp)
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color.White.copy(alpha = 0.9f))
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                )
-            } else {
-                BasicText(folder.name, Modifier.padding(horizontal = 22.dp, vertical = 12.dp), style = nameStyle)
+            Box(Modifier.fillMaxWidth().height(7.dp).background(Brush.verticalGradient(listOf(Color.Black.copy(0.65f), Color.Transparent))))
+            Box(Modifier.fillMaxWidth().height(headerH - 7.dp), contentAlignment = Alignment.CenterStart) {
+                if (env.editing) {
+                    BasicTextField(
+                        value = folder.name,
+                        onValueChange = { env.state.renameFolder(folder.id, it) },
+                        textStyle = TextStyle(color = Color(0xFF222222), fontSize = 20.sp, fontWeight = FontWeight.Bold),
+                        singleLine = true,
+                        cursorBrush = SolidColor(Color(0xFF3A6BD8)),
+                        modifier = Modifier
+                            .padding(horizontal = 18.dp)
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color.White.copy(alpha = 0.92f))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+                } else {
+                    BasicText(folder.name, Modifier.padding(horizontal = 22.dp), style = nameStyle)
+                }
             }
-            val rows = ((folder.apps.size + COLUMNS - 1) / COLUMNS).coerceAtLeast(1)
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 6.dp)
-                    .padding(bottom = 12.dp)
-                    .onGloballyPositioned { geo.folderGrid = it.boundsInRoot() }
-            ) {
-                repeat(rows) { r ->
-                    Row(Modifier.fillMaxWidth().height(env.iconSize + 34.dp)) {
-                        repeat(COLUMNS) { c ->
-                            Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
-                                folder.apps.getOrNull(r * COLUMNS + c)?.let { ItemView(AppItem(it), env) }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp)
+                            .onGloballyPositioned {
+                                // ungeschnittene Lage, auch wenn gescrollt
+                                geo.folderGrid = Rect(it.positionInRoot(), it.size.toSize())
+                            }
+                    ) {
+                        repeat(rows) { r ->
+                            Row(Modifier.fillMaxWidth().height(cellH)) {
+                                repeat(COLUMNS) { c ->
+                                    Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
+                                        folder.apps.getOrNull(r * COLUMNS + c)?.let { ItemView(AppItem(it), env) }
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
-            Box(Modifier.fillMaxWidth().height(6.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(0.6f)))))
+            Box(Modifier.fillMaxWidth().height(7.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(0.65f)))))
+        }
+
+        // Pfeilspitze zum Ordner-Icon
+        Canvas(
+            Modifier
+                .offset { IntOffset(notchX.roundToInt(), notchY.roundToInt()) }
+                .size(notchW, notchH)
+        ) {
+            val p = Path().apply {
+                if (below) { moveTo(0f, size.height); lineTo(size.width / 2, 0f); lineTo(size.width, size.height) }
+                else { moveTo(0f, 0f); lineTo(size.width / 2, size.height); lineTo(size.width, 0f) }
+                close()
+            }
+            drawPath(p, panelColor)
         }
     }
 }

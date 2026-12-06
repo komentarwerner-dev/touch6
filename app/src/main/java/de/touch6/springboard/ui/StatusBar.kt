@@ -60,7 +60,7 @@ fun StatusBar() {
         Modifier
             .fillMaxWidth()
             .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.8f), Color.Black.copy(alpha = 0.6f))))
-            .height(20.dp)
+            .height(26.dp)
             .padding(horizontal = 10.dp)
     ) {
         Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
