@@ -73,9 +73,9 @@ class ThemeMatcher(private val context: Context) {
                 "com.google.android.apps.walletnfcrel"),
             null, listOf("wallet", "catima")),
         Role("Einstellungen", listOf("settings"),
-            listOf("de.touch6.springboard", "com.android.settings"), null, listOf("einstellungen", "settings")),
+            listOf("de.touch6.springboard/.settings.SettingsActivity", "com.android.settings"), null, listOf("einstellungen", "settings")),
         Role("Rechner", listOf("calculator"),
-            listOf("com.android.calculator2", "com.sec.android.app.popupcalculator",
+            listOf("de.touch6.springboard/.calculator.CalculatorActivity", "com.android.calculator2", "com.sec.android.app.popupcalculator",
                 "org.fossify.calculator", "com.google.android.calculator"),
             Intent.CATEGORY_APP_CALCULATOR, listOf("rechner", "calculator", "taschenrechner")),
         Role("Sprachmemos", listOf("voice memos"),
@@ -124,6 +124,8 @@ class ThemeMatcher(private val context: Context) {
             val uri = role.files.firstNotNullOfOrNull { iconFiles[it] } ?: return@forEachIndexed
             val free = apps.filter { it.key !in used }
 
+            // Eigene Nachbauten (als Komponente angegeben) haben immer Vorrang
+            val byOwn = free.firstOrNull { it.component.flattenToShortString() in role.packages }
             // Die als Standard eingestellte App (z. B. Standard-Browser) hat Vorrang.
             val byDefault = role.category?.let { cat ->
                 pm.resolveActivity(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, cat), PackageManager.MATCH_DEFAULT_ONLY)
@@ -138,7 +140,7 @@ class ThemeMatcher(private val context: Context) {
             }
             val byKeyword = free.firstOrNull { app -> labelMatches(app.label, role.keywords) }
 
-            val app = byDefault ?: byPackage ?: byCategory ?: byKeyword ?: return@forEachIndexed
+            val app = byOwn ?: byDefault ?: byPackage ?: byCategory ?: byKeyword ?: return@forEachIndexed
             used += app.key
             result[app.key] = ThemeMatch(uri, role.label, index)
         }
