@@ -57,7 +57,7 @@ class ThemeMatcher(private val context: Context) {
             listOf("org.tasks", "com.samsung.android.app.reminder", "com.google.android.apps.tasks"),
             null, listOf("erinnerungen", "reminders", "reminder", "aufgaben", "tasks")),
         Role("Uhr", listOf("clock"),
-            listOf("com.android.deskclock", "com.sec.android.app.clockpackage", "org.fossify.clock",
+            listOf("de.touch6.springboard/.clock.ClockActivity", "com.android.deskclock", "com.sec.android.app.clockpackage", "org.fossify.clock",
                 "com.google.android.deskclock"),
             null, listOf("uhr", "clock", "wecker")),
         Role("Game Center", listOf("game center"),
