@@ -16,6 +16,7 @@ import androidx.documentfile.provider.DocumentFile
  *   Theme/
  *     wallpaper.png     Homescreen-Hintergrund
  *     dock.png          (optional) eigenes Dock-Bild
+ *     linen.png         (optional) Stoff-Hintergrund für Ordner (wird gekachelt)
  *     icons/            Icons, benannt nach Paketname oder App-Name,
  *                       z. B. org.lineageos.etar.png oder Kalender.png
  */
@@ -23,11 +24,12 @@ data class ThemeData(
     val folderName: String?,
     val wallpaper: ImageBitmap?,
     val dock: ImageBitmap?,
+    val linen: ImageBitmap?,
     val iconFiles: Map<String, Uri>,
     val iconPackLabel: String?,
 ) {
     companion object {
-        val EMPTY = ThemeData(null, null, null, emptyMap(), null)
+        val EMPTY = ThemeData(null, null, null, null, emptyMap(), null)
     }
 }
 
@@ -77,6 +79,7 @@ class ThemeManager(private val context: Context) {
                 folderName = DocumentFile.fromTreeUri(context, tree)?.name,
                 wallpaper = find("wallpaper")?.let { decode(it.uri, maxDim, software = false)?.asImageBitmap() },
                 dock = find("dock")?.let { decode(it.uri, maxDim, software = false)?.asImageBitmap() },
+                linen = find("linen")?.let { decode(it.uri, 1024, software = true)?.asImageBitmap() },
                 iconFiles = icons,
                 iconPackLabel = iconPack?.label,
             )

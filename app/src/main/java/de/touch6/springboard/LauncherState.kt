@@ -20,6 +20,8 @@ class LauncherState(context: Context) {
     var apps by mutableStateOf<List<AppEntry>>(emptyList()); private set
     var theme by mutableStateOf(ThemeData.EMPTY); private set
     var dock by mutableStateOf<List<String>>(emptyList()); private set
+    /** Homescreen-Anordnung (alle Seiten hintereinander). */
+    var items by mutableStateOf<List<Item>>(emptyList()); private set
     var homePresses by mutableIntStateOf(0)
 
     /** Theme-Zuordnungen (App-Key → iOS-Icon/-Name). */
@@ -33,6 +35,7 @@ class LauncherState(context: Context) {
         prefs.getString("dock", null)?.let { saved ->
             dock = saved.split('|').filter { it.isNotBlank() }
         }
+        prefs.getString("layout", null)?.let { items = LayoutCodec.decode(it) }
     }
 
     suspend fun reloadApps() {
@@ -42,6 +45,7 @@ class LauncherState(context: Context) {
             saveDock(withContext(Dispatchers.IO) { repo.defaultDock(loaded) })
         }
         rematch()
+        sync()
     }
 
     private var day = today()
@@ -57,6 +61,46 @@ class LauncherState(context: Context) {
         icons.configure(theme, pack, m)
         matches = m
         iconVersion++
+    }
+
+    /** Gelöschte Apps entfernen, neue hinten anhängen. Beim ersten Start: iOS-Apps zuerst. */
+    private fun sync() {
+        if (apps.isEmpty()) return
+        val installed = apps.map { it.key }.toSet()
+        val newDock = dock.filter { it in installed }
+        var list = items.mapNotNull { item ->
+            when (item) {
+                is AppItem -> item.takeIf { it.key in installed && it.key !in newDock }
+                is FolderItem -> item.copy(apps = item.apps.filter { it in installed && it !in newDock })
+                    .takeIf { it.apps.isNotEmpty() }
+                Placeholder -> null
+            }
+        }
+        val placed = HashSet<String>().apply {
+            addAll(newDock)
+            list.forEach { if (it is AppItem) add(it.key) else if (it is FolderItem) addAll(it.apps) }
+        }
+        val fresh = apps.filter { it.key !in placed }
+            .sortedWith(compareBy({ matches[it.key]?.order ?: Int.MAX_VALUE }, { labelOf(it).lowercase() }))
+            .map { AppItem(it.key) }
+        list = list + fresh
+        if (list != items || newDock != dock) commitLayout(list, newDock)
+    }
+
+    fun commitLayout(newItems: List<Item>, newDock: List<String>) {
+        items = newItems.cleaned()
+        prefs.edit().putString("layout", LayoutCodec.encode(items)).apply()
+        saveDock(newDock)
+    }
+
+    fun resetLayout() {
+        items = emptyList()
+        prefs.edit().remove("layout").apply()
+        sync()
+    }
+
+    fun renameFolder(id: String, name: String) {
+        commitLayout(items.map { if (it is FolderItem && it.id == id) it.copy(name = name) else it }, dock)
     }
 
     suspend fun reloadTheme() {
@@ -88,8 +132,8 @@ class LauncherState(context: Context) {
     fun dockFull() = dock.size >= 4
 
     fun toggleDock(entry: AppEntry) {
-        if (isInDock(entry)) saveDock(dock - entry.key)
-        else if (!dockFull()) saveDock(dock + entry.key)
+        if (isInDock(entry)) commitLayout(items + AppItem(entry.key), dock - entry.key)
+        else if (!dockFull()) commitLayout(items.withoutApp(entry.key), dock + entry.key)
     }
 
     private fun saveDock(keys: List<String>) {

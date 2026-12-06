@@ -1,21 +1,15 @@
 package de.touch6.springboard.ui
 
-import android.app.ActivityOptions
-import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherApps
 import android.net.Uri
-import android.view.View
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -28,22 +22,24 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,83 +47,397 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import de.touch6.springboard.AppEntry
+import de.touch6.springboard.AppItem
+import de.touch6.springboard.FolderItem
 import de.touch6.springboard.IconPack
+import de.touch6.springboard.Item
 import de.touch6.springboard.LauncherState
-import kotlinx.coroutines.Dispatchers
+import de.touch6.springboard.Placeholder
+import de.touch6.springboard.cleaned
+import de.touch6.springboard.folderNameFor
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 private const val COLUMNS = 4
 private const val ROWS = 5
+private const val PAGE = COLUMNS * ROWS
 
-private val labelStyle = TextStyle(
-    color = Color.White,
-    fontSize = 11.sp,
-    fontWeight = FontWeight.Bold,
-    textAlign = TextAlign.Center,
-    shadow = Shadow(Color.Black.copy(alpha = 0.85f), Offset(0f, 2f), 3f),
-)
+/** Woher ein gezogenes Icon stammt. */
+private sealed interface Source {
+    data class Grid(val index: Int) : Source
+    data class Dock(val index: Int) : Source
+    data class Folder(val folderId: String, val index: Int) : Source
+}
 
-@OptIn(ExperimentalFoundationApi::class)
+/** Wohin es beim Loslassen käme. */
+private sealed interface Target {
+    data class Grid(val index: Int) : Target
+    data class Dock(val index: Int) : Target
+}
+
+private class Hit(val source: Source, val item: Item, val iconRect: Rect)
+
+private class DragState {
+    var item by mutableStateOf<Item?>(null)
+    var source by mutableStateOf<Source?>(null)
+    var pos by mutableStateOf(Offset.Zero)
+    var target by mutableStateOf<Target?>(null)
+    var mergeTarget by mutableStateOf<String?>(null)
+    var mergeCandidate: String? = null
+    var mergeSince = 0L
+    var edgeDir = 0
+    var edgeJob: Job? = null
+
+    fun reset() {
+        edgeJob?.cancel(); edgeJob = null; edgeDir = 0
+        item = null; source = null; target = null; mergeTarget = null; mergeCandidate = null
+    }
+}
+
+/** Wo was auf dem Bildschirm liegt (Root-Koordinaten). */
+private class Geometry {
+    val pageGrid = HashMap<Int, Rect>()
+    var dock = Rect.Zero
+    var folderPanel: Rect? = null
+    var folderGrid: Rect? = null
+    var iconPx = 0f
+    var width = 0f
+}
+
 @Composable
 fun SpringBoard(state: LauncherState, onPickFolder: () -> Unit) {
     val context = LocalContext.current
+    val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val apps = state.apps
-    val dockKeys = state.dock
+    val appsByKey = remember(apps) { apps.associateBy { it.key } }
     val theme = state.theme
 
-    val dockApps = remember(apps, dockKeys) { dockKeys.mapNotNull { k -> apps.firstOrNull { it.key == k } } }
-    val matches = state.matches
-    val pages = remember(apps, dockKeys, matches) {
-        apps.filter { it.key !in dockKeys }
-            // Apps mit iOS-Gegenstück zuerst, in der gewohnten Reihenfolge – danach alphabetisch
-            .sortedWith(compareBy({ matches[it.key]?.order ?: Int.MAX_VALUE }, { state.labelOf(it).lowercase() }))
-            .chunked(COLUMNS * ROWS).ifEmpty { listOf(emptyList()) }
-    }
-    val pagerState = rememberPagerState { pages.size }
-
-    LaunchedEffect(state.homePresses) {
-        if (state.homePresses > 0) pagerState.animateScrollToPage(0)
-    }
-    BackHandler { scope.launch { pagerState.animateScrollToPage(0) } }
-
+    var editing by remember { mutableStateOf(false) }
+    var openFolderId by remember { mutableStateOf<String?>(null) }
     var menuFor by remember { mutableStateOf<AppEntry?>(null) }
     var showSettings by remember { mutableStateOf(false) }
     var showPacks by remember { mutableStateOf(false) }
+    val drag = remember { DragState() }
+    val geo = remember { Geometry() }
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    // --- Vorschau: gezogenes Icon herausnehmen, Lücke am Ziel einfügen ---
+    val dragged = drag.item
+    val src = drag.source
+    val gridBase: List<Item> = state.items.mapNotNull { item ->
+        when {
+            dragged == null -> item
+            src is Source.Grid && item.id == dragged.id -> null
+            src is Source.Folder && item is FolderItem && item.id == src.folderId && dragged is AppItem ->
+                item.copy(apps = item.apps - dragged.key)
+            else -> item
+        }
+    }
+    val dockBase: List<String> =
+        if (dragged is AppItem && src is Source.Dock) state.dock - dragged.key else state.dock
+    val target = drag.target
+    val gridDisplay: List<Item> =
+        if (target is Target.Grid) gridBase.toMutableList().apply { add(target.index.coerceIn(0, size), Placeholder) }
+        else gridBase
+    val dockDisplay: List<Item> = dockBase.map<String, Item> { AppItem(it) }.let { list ->
+        if (target is Target.Dock) list.toMutableList().apply { add(target.index.coerceIn(0, size), Placeholder) } else list
+    }
+    val pages: List<List<Item>> = gridDisplay.chunked(PAGE).toMutableList().apply {
+        if (isEmpty()) add(emptyList())
+        if (dragged != null) add(emptyList()) // leere Seite zum Ablegen am Ende
+    }
+    val pagerState = rememberPagerState { pages.size }
+    val openFolder = state.items.firstOrNull { it.id == openFolderId } as? FolderItem
+
+    fun exitEditing() {
+        editing = false
+        openFolderId = null
+    }
+
+    LaunchedEffect(state.homePresses) {
+        if (state.homePresses == 0) return@LaunchedEffect
+        when {
+            openFolderId != null -> openFolderId = null
+            editing -> exitEditing()
+            else -> pagerState.animateScrollToPage(0)
+        }
+    }
+    BackHandler {
+        when {
+            openFolderId != null -> openFolderId = null
+            editing -> exitEditing()
+            else -> scope.launch { pagerState.animateScrollToPage(0) }
+        }
+    }
+
+    // --- Treffer-Test: welches Icon liegt unter dem Finger? ---
+    fun cellRect(g: Rect, rows: Int, col: Int, row: Int): Rect {
+        val cw = g.width / COLUMNS
+        val ch = g.height / rows
+        val left = g.left + col * cw + (cw - geo.iconPx) / 2
+        val top = g.top + row * ch
+        return Rect(left, top, left + geo.iconPx, top + geo.iconPx)
+    }
+
+    fun hitTest(pos: Offset): Hit? {
+        val slop = with(density) { 10.dp.toPx() }
+        if (openFolder != null) {
+            val g = geo.folderGrid ?: return null
+            if (!g.contains(pos)) return null
+            val rows = ((openFolder.apps.size + COLUMNS - 1) / COLUMNS).coerceAtLeast(1)
+            val col = ((pos.x - g.left) / (g.width / COLUMNS)).toInt().coerceIn(0, COLUMNS - 1)
+            val row = ((pos.y - g.top) / (g.height / rows)).toInt().coerceIn(0, rows - 1)
+            val idx = row * COLUMNS + col
+            val key = openFolder.apps.getOrNull(idx) ?: return null
+            val r = cellRect(g, rows, col, row)
+            if (!r.inflate(slop).contains(pos)) return null
+            return Hit(Source.Folder(openFolder.id, idx), AppItem(key), r)
+        }
+        val d = geo.dock
+        if (d.contains(pos) && state.dock.isNotEmpty()) {
+            val n = state.dock.size
+            val slotW = d.width / n
+            val idx = ((pos.x - d.left) / slotW).toInt().coerceIn(0, n - 1)
+            val left = d.left + idx * slotW + (slotW - geo.iconPx) / 2
+            val r = Rect(left, d.top, left + geo.iconPx, d.top + geo.iconPx)
+            if (!r.inflate(slop).contains(pos)) return null
+            return Hit(Source.Dock(idx), AppItem(state.dock[idx]), r)
+        }
+        val page = pagerState.currentPage
+        val g = geo.pageGrid[page] ?: return null
+        if (!g.contains(pos)) return null
+        val col = ((pos.x - g.left) / (g.width / COLUMNS)).toInt().coerceIn(0, COLUMNS - 1)
+        val row = ((pos.y - g.top) / (g.height / ROWS)).toInt().coerceIn(0, ROWS - 1)
+        val idx = page * PAGE + row * COLUMNS + col
+        val item = state.items.getOrNull(idx) ?: return null
+        val r = cellRect(g, ROWS, col, row)
+        if (!r.inflate(slop).contains(pos)) return null
+        return Hit(Source.Grid(idx), item, r)
+    }
+
+    // --- Ziehen ---
+    fun onDragStart(hit: Hit, pos: Offset) {
+        drag.item = hit.item
+        drag.source = hit.source
+        drag.pos = pos
+        drag.target = when (val s = hit.source) {
+            is Source.Grid -> Target.Grid(s.index)
+            is Source.Dock -> Target.Dock(s.index)
+            is Source.Folder -> null
+        }
+    }
+
+    fun handleEdge(pos: Offset) {
+        val edge = with(density) { 26.dp.toPx() }
+        val dir = when {
+            pos.x < edge -> -1
+            pos.x > geo.width - edge -> 1
+            else -> 0
+        }
+        if (dir == 0) {
+            drag.edgeJob?.cancel(); drag.edgeJob = null; drag.edgeDir = 0
+        } else if (dir != drag.edgeDir) {
+            drag.edgeDir = dir
+            drag.edgeJob?.cancel()
+            drag.edgeJob = scope.launch {
+                while (true) {
+                    delay(650)
+                    val t = pagerState.currentPage + dir
+                    if (t in 0 until pagerState.pageCount) pagerState.animateScrollToPage(t)
+                }
+            }
+        }
+    }
+
+    fun onDragMove(pos: Offset) {
+        drag.pos = pos
+        val item = drag.item ?: return
+        if (openFolderId != null) {
+            val panel = geo.folderPanel
+            if (panel != null && panel.contains(pos)) return
+            openFolderId = null // aus dem Ordner herausgezogen
+        }
+        if (geo.dock.contains(pos)) {
+            drag.mergeCandidate = null; drag.mergeTarget = null
+            drag.edgeJob?.cancel(); drag.edgeJob = null; drag.edgeDir = 0
+            if (item is AppItem && dockBase.size < 4) {
+                val n = dockBase.size
+                val idx = ((pos.x - geo.dock.left) / (geo.dock.width / (n + 1))).toInt().coerceIn(0, n)
+                drag.target = Target.Dock(idx)
+            }
+            return
+        }
+        handleEdge(pos)
+        val page = pagerState.currentPage
+        val g = geo.pageGrid[page] ?: return
+        if (!g.contains(pos)) return
+        val cw = g.width / COLUMNS
+        val ch = g.height / ROWS
+        val col = ((pos.x - g.left) / cw).toInt().coerceIn(0, COLUMNS - 1)
+        val row = ((pos.y - g.top) / ch).toInt().coerceIn(0, ROWS - 1)
+        val cellIndex = page * PAGE + row * COLUMNS + col
+
+        // Über einem anderen Icon verweilen → Ordner bilden
+        val under = gridDisplay.getOrNull(cellIndex)
+        val center = Offset(g.left + col * cw + cw / 2, g.top + row * ch + geo.iconPx / 2)
+        if (item is AppItem && under != null && under != Placeholder &&
+            (pos - center).getDistance() < geo.iconPx * 0.33f
+        ) {
+            val now = System.currentTimeMillis()
+            if (drag.mergeCandidate != under.id) {
+                drag.mergeCandidate = under.id; drag.mergeSince = now; drag.mergeTarget = null
+            } else if (now - drag.mergeSince > 450) {
+                drag.mergeTarget = under.id
+            }
+            return
+        }
+        drag.mergeCandidate = null; drag.mergeTarget = null
+        drag.target = Target.Grid(cellIndex.coerceAtMost(gridBase.size))
+    }
+
+    fun onDrop() {
+        val item = drag.item ?: return drag.reset()
+        val source = drag.source
+        var grid = gridBase.toMutableList()
+        val dockList = dockBase.toMutableList()
+        val t = drag.target
+        val m = drag.mergeTarget
+        val mergeIdx = m?.let { id -> grid.indexOfFirst { it.id == id } } ?: -1
+
+        when {
+            item is AppItem && mergeIdx >= 0 -> {
+                grid[mergeIdx] = when (val under = grid[mergeIdx]) {
+                    is AppItem -> FolderItem(
+                        "f" + System.currentTimeMillis(),
+                        folderNameFor(appsByKey[under.key]),
+                        listOf(under.key, item.key),
+                    )
+                    is FolderItem -> under.copy(apps = under.apps + item.key)
+                    else -> under
+                }
+            }
+            t is Target.Dock && item is AppItem -> dockList.add(t.index.coerceIn(0, dockList.size), item.key)
+            t is Target.Grid -> grid.add(t.index.coerceIn(0, grid.size), item)
+            else -> when (source) { // kein Ziel → zurück an den Ursprung
+                is Source.Grid -> grid.add(source.index.coerceIn(0, grid.size), item)
+                is Source.Dock -> if (item is AppItem) dockList.add(source.index.coerceIn(0, dockList.size), item.key)
+                is Source.Folder, null -> {
+                    grid = state.items.toMutableList()
+                    dockList.clear(); dockList.addAll(state.dock)
+                }
+            }
+        }
+        state.commitLayout(grid.cleaned(), dockList)
+        drag.reset()
+    }
+
+    fun onTapEditing(hit: Hit, pos: Offset) {
+        when (val item = hit.item) {
+            is FolderItem -> openFolderId = item.id
+            is AppItem -> {
+                val app = appsByKey[item.key] ?: return
+                val badge = with(density) { 20.dp.toPx() }
+                if (app.isDeletable() && (pos - hit.iconRect.topLeft).getDistance() < badge) {
+                    context.startActivity(
+                        Intent(Intent.ACTION_DELETE, Uri.parse("package:${app.packageName}"))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                } else menuFor = app
+            }
+            Placeholder -> Unit
+        }
+    }
+
+    // Immer die aktuellen Funktionen für die einmal gestartete Gestenerkennung
+    val currentHit by rememberUpdatedState<(Offset) -> Hit?>({ hitTest(it) })
+    val currentEditing by rememberUpdatedState(editing)
+    val currentStart by rememberUpdatedState<(Hit, Offset) -> Unit>({ h, p -> onDragStart(h, p) })
+    val currentMove by rememberUpdatedState<(Offset) -> Unit>({ onDragMove(it) })
+    val currentDrop by rememberUpdatedState<() -> Unit>({ onDrop() })
+    val currentTap by rememberUpdatedState<(Hit, Offset) -> Unit>({ h, p -> onTapEditing(h, p) })
+    val enterEditing by rememberUpdatedState<() -> Unit>({ editing = true })
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .onGloballyPositioned { geo.width = it.size.width.toFloat() }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val hit = currentHit(down.position) ?: return@awaitEachGesture
+                    if (!currentEditing) {
+                        // Lange drücken → Bearbeiten-Modus und direkt ziehen
+                        val cancelled: Boolean? = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                            var result = false
+                            while (!result) {
+                                val ev = awaitPointerEvent(PointerEventPass.Initial)
+                                val c = ev.changes.firstOrNull { it.id == down.id }
+                                result = c == null || !c.pressed ||
+                                    (c.position - down.position).getDistance() > viewConfiguration.touchSlop
+                            }
+                            true
+                        }
+                        if (cancelled != null) return@awaitEachGesture
+                        enterEditing()
+                        currentStart(hit, down.position)
+                    } else {
+                        var moved = false
+                        while (!moved) {
+                            val ev = awaitPointerEvent(PointerEventPass.Initial)
+                            val c = ev.changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
+                            c.consume()
+                            if (!c.pressed) {
+                                currentTap(hit, c.position)
+                                return@awaitEachGesture
+                            }
+                            if ((c.position - down.position).getDistance() > viewConfiguration.touchSlop) moved = true
+                        }
+                        currentStart(hit, down.position)
+                    }
+                    while (true) {
+                        val ev = awaitPointerEvent(PointerEventPass.Initial)
+                        val c = ev.changes.firstOrNull { it.id == down.id }
+                        if (c == null || !c.pressed) {
+                            currentDrop()
+                            break
+                        }
+                        c.consume()
+                        currentMove(c.position)
+                    }
+                }
+            }
+    ) {
         Wallpaper(theme.wallpaper)
 
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val iconSize = min(maxWidth * (57f / 320f), 76.dp)
+            geo.iconPx = with(density) { iconSize.toPx() }
+            val env = IconEnv(state, appsByKey, iconSize, editing) { openFolderId = it.id }
+
             Column(Modifier.fillMaxSize()) {
                 StatusBar()
                 HorizontalPager(
@@ -136,16 +446,35 @@ fun SpringBoard(state: LauncherState, onPickFolder: () -> Unit) {
                     beyondViewportPageCount = 1,
                 ) { p ->
                     AppPage(
-                        apps = pages[p],
-                        iconSize = iconSize,
-                        state = state,
-                        onLongPressApp = { menuFor = it },
-                        onLongPressEmpty = { showSettings = true },
+                        page = p,
+                        items = pages.getOrElse(p) { emptyList() },
+                        env = env,
+                        geo = geo,
+                        mergeTarget = drag.mergeTarget,
+                        onTapEmpty = { if (editing) exitEditing() },
+                        onLongPressEmpty = { if (!editing) showSettings = true },
                     )
                 }
                 PageDots(count = pages.size, current = pagerState.currentPage)
-                Dock(dockApps, iconSize, theme.dock, state, onLongPressApp = { menuFor = it })
+                Dock(dockDisplay, env, theme.dock, geo)
                 Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
+            }
+
+            if (openFolder != null) {
+                FolderOverlay(openFolder, env, theme.linen, geo, onClose = { openFolderId = null })
+            }
+
+            // Das Icon unter dem Finger
+            dragged?.let { item ->
+                val half = geo.iconPx / 2
+                val labelPad = with(density) { 11.dp.toPx() }
+                Box(
+                    Modifier
+                        .offset { IntOffset((drag.pos.x - half - labelPad).roundToInt(), (drag.pos.y - half).roundToInt()) }
+                        .graphicsLayer { scaleX = 1.15f; scaleY = 1.15f; alpha = 0.9f }
+                ) {
+                    ItemView(item, IconEnv(state, appsByKey, iconSize, false) {}, showLabel = false)
+                }
             }
         }
     }
@@ -162,13 +491,6 @@ fun SpringBoard(state: LauncherState, onPickFolder: () -> Unit) {
                 add(AlertButton("App-Info") {
                     la.startAppDetailsActivity(app.component, app.user, null, null); menuFor = null
                 })
-                add(AlertButton("Löschen") {
-                    context.startActivity(
-                        Intent(Intent.ACTION_DELETE, Uri.parse("package:${app.packageName}"))
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    )
-                    menuFor = null
-                })
                 add(AlertButton("Abbrechen") { menuFor = null })
             },
             onDismiss = { menuFor = null },
@@ -183,6 +505,7 @@ fun SpringBoard(state: LauncherState, onPickFolder: () -> Unit) {
                 AlertButton("Theme-Ordner wählen") { showSettings = false; onPickFolder() },
                 AlertButton("Icon-Pack wählen") { showSettings = false; showPacks = true },
                 AlertButton("Theme entfernen") { showSettings = false; scope.launch { state.clearTheme() } },
+                AlertButton("Anordnung zurücksetzen") { showSettings = false; state.resetLayout() },
                 AlertButton("Fertig") { showSettings = false },
             ),
             onDismiss = { showSettings = false },
@@ -210,34 +533,36 @@ private fun Wallpaper(image: ImageBitmap?) {
     if (image != null) {
         Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
     } else {
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.verticalGradient(listOf(Color(0xFF1E2A3A), Color(0xFF0A0F18)))
-            )
-        )
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF1E2A3A), Color(0xFF0A0F18)))))
     }
 }
 
 @Composable
 private fun AppPage(
-    apps: List<AppEntry>,
-    iconSize: Dp,
-    state: LauncherState,
-    onLongPressApp: (AppEntry) -> Unit,
+    page: Int,
+    items: List<Item>,
+    env: IconEnv,
+    geo: Geometry,
+    mergeTarget: String?,
+    onTapEmpty: () -> Unit,
     onLongPressEmpty: () -> Unit,
 ) {
+    val tap by rememberUpdatedState(onTapEmpty)
+    val longPress by rememberUpdatedState(onLongPressEmpty)
+    DisposableEffect(page) { onDispose { geo.pageGrid.remove(page) } }
     Column(
         Modifier
             .fillMaxSize()
-            .pointerInput(Unit) { detectTapGestures(onLongPress = { onLongPressEmpty() }) }
+            .pointerInput(Unit) { detectTapGestures(onTap = { tap() }, onLongPress = { longPress() }) }
             .padding(top = 14.dp, start = 6.dp, end = 6.dp)
+            .onGloballyPositioned { geo.pageGrid[page] = it.boundsInRoot() }
     ) {
         repeat(ROWS) { r ->
             Row(Modifier.fillMaxWidth().weight(1f)) {
                 repeat(COLUMNS) { c ->
                     Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
-                        apps.getOrNull(r * COLUMNS + c)?.let {
-                            AppIcon(it, iconSize, state, onLongPress = onLongPressApp)
+                        items.getOrNull(r * COLUMNS + c)?.let { item ->
+                            ItemView(item, env, highlight = item.id == mergeTarget)
                         }
                     }
                 }
@@ -266,23 +591,22 @@ private fun PageDots(count: Int, current: Int) {
 }
 
 @Composable
-private fun Dock(
-    apps: List<AppEntry>,
-    iconSize: Dp,
-    dockImage: ImageBitmap?,
-    state: LauncherState,
-    onLongPressApp: (AppEntry) -> Unit,
-) {
-    Box(Modifier.fillMaxWidth().height(iconSize * 1.62f)) {
+private fun Dock(items: List<Item>, env: IconEnv, dockImage: ImageBitmap?, geo: Geometry) {
+    Box(Modifier.fillMaxWidth().height(env.iconSize * 1.62f)) {
         if (dockImage != null) {
             Image(dockImage, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
         } else {
             GlassShelf(Modifier.fillMaxSize())
         }
-        Row(Modifier.fillMaxSize().padding(horizontal = 6.dp)) {
-            apps.forEach { app ->
+        Row(
+            Modifier
+                .fillMaxSize()
+                .padding(horizontal = 6.dp)
+                .onGloballyPositioned { geo.dock = it.boundsInRoot() }
+        ) {
+            items.forEach { item ->
                 Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
-                    AppIcon(app, iconSize, state, reflection = true, onLongPress = onLongPressApp)
+                    ItemView(item, env, reflection = true)
                 }
             }
         }
@@ -304,106 +628,79 @@ private fun GlassShelf(modifier: Modifier) {
         drawPath(surface, Brush.verticalGradient(listOf(Color.White.copy(0.16f), Color.White.copy(0.36f)), top, front))
         drawLine(Color.White.copy(0.55f), Offset(inset, top), Offset(w - inset, top), 1.dp.toPx())
         drawRect(
-            Brush.verticalGradient(
-                listOf(Color.White.copy(0.5f), Color.White.copy(0.22f), Color.Black.copy(0.3f)), front, h
-            ),
+            Brush.verticalGradient(listOf(Color.White.copy(0.5f), Color.White.copy(0.22f), Color.Black.copy(0.3f)), front, h),
             topLeft = Offset(0f, front), size = Size(w, h - front),
         )
         drawLine(Color.White.copy(0.9f), Offset(0f, front), Offset(w, front), 1.dp.toPx())
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+/** Geöffneter Ordner: abgedunkelter Hintergrund, Stoff-Panel mit Namen und Apps. */
 @Composable
-private fun AppIcon(
-    entry: AppEntry,
-    iconSize: Dp,
-    state: LauncherState,
-    reflection: Boolean = false,
-    onLongPress: (AppEntry) -> Unit,
+private fun FolderOverlay(
+    folder: FolderItem,
+    env: IconEnv,
+    linen: ImageBitmap?,
+    geo: Geometry,
+    onClose: () -> Unit,
 ) {
-    val context = LocalContext.current
-    val view = LocalView.current
-    val bitmap by produceState(state.icons.peek(entry.key), entry.key, state.iconVersion) {
-        value = withContext(Dispatchers.IO) { state.icons.load(entry) }
-    }
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    var bounds by remember { mutableStateOf(Rect.Zero) }
-    val label = state.labelOf(entry)
-
-    Column(
+    val linenBrush = rememberLinenBrush(linen)
+    DisposableEffect(Unit) { onDispose { geo.folderPanel = null; geo.folderGrid = null } }
+    val nameStyle = TextStyle(
+        color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+        shadow = Shadow(Color.Black.copy(0.8f), Offset(0f, 2f), 2f),
+    )
+    Box(
         Modifier
-            .width(iconSize + 22.dp)
-            .combinedClickable(
-                interactionSource = interaction,
-                indication = null,
-                onClick = { launchApp(context, view, entry, bounds) },
-                onLongClick = { onLongPress(entry) },
-            ),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.55f))
+            .pointerInput(Unit) { detectTapGestures { onClose() } }
     ) {
-        Box(Modifier.size(iconSize).onGloballyPositioned { bounds = it.boundsInWindow() }) {
-            val bmp = bitmap
-            if (bmp != null) {
-                Image(
-                    bmp, label, Modifier.fillMaxSize(),
-                    colorFilter = if (pressed) ColorFilter.tint(Color.Black.copy(alpha = 0.4f), BlendMode.SrcAtop) else null,
+        Column(
+            Modifier
+                .align(Alignment.Center)
+                .fillMaxWidth()
+                .onGloballyPositioned { geo.folderPanel = it.boundsInRoot() }
+                .background(linenBrush)
+                .pointerInput(Unit) { detectTapGestures { } } // Tipp aufs Panel schließt nicht
+        ) {
+            Box(Modifier.fillMaxWidth().height(6.dp).background(Brush.verticalGradient(listOf(Color.Black.copy(0.6f), Color.Transparent))))
+            if (env.editing) {
+                BasicTextField(
+                    value = folder.name,
+                    onValueChange = { env.state.renameFolder(folder.id, it) },
+                    textStyle = TextStyle(color = Color(0xFF222222), fontSize = 20.sp, fontWeight = FontWeight.Bold),
+                    singleLine = true,
+                    cursorBrush = SolidColor(Color(0xFF3A6BD8)),
+                    modifier = Modifier
+                        .padding(horizontal = 18.dp, vertical = 8.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color.White.copy(alpha = 0.9f))
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
                 )
             } else {
-                Box(
-                    Modifier.fillMaxSize().clip(RoundedCornerShape(iconSize * 0.175f))
-                        .background(Color.White.copy(alpha = 0.2f))
-                )
+                BasicText(folder.name, Modifier.padding(horizontal = 22.dp, vertical = 12.dp), style = nameStyle)
             }
-        }
-        if (reflection) {
-            Box(Modifier.width(iconSize).height(iconSize * 0.32f)) {
-                bitmap?.let { Reflection(it, Modifier.fillMaxSize()) }
-                BasicText(
-                    label, Modifier.fillMaxWidth().padding(top = 3.dp),
-                    style = labelStyle, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
+            val rows = ((folder.apps.size + COLUMNS - 1) / COLUMNS).coerceAtLeast(1)
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp)
+                    .padding(bottom = 12.dp)
+                    .onGloballyPositioned { geo.folderGrid = it.boundsInRoot() }
+            ) {
+                repeat(rows) { r ->
+                    Row(Modifier.fillMaxWidth().height(env.iconSize + 34.dp)) {
+                        repeat(COLUMNS) { c ->
+                            Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
+                                folder.apps.getOrNull(r * COLUMNS + c)?.let { ItemView(AppItem(it), env) }
+                            }
+                        }
+                    }
+                }
             }
-        } else {
-            BasicText(
-                label, Modifier.fillMaxWidth().padding(top = 4.dp),
-                style = labelStyle, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+            Box(Modifier.fillMaxWidth().height(6.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(0.6f)))))
         }
-    }
-}
-
-/** Gespiegeltes, nach unten ausblendendes Icon. */
-@Composable
-private fun Reflection(image: ImageBitmap, modifier: Modifier) {
-    Canvas(modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
-        val w = size.width.toInt()
-        scale(1f, -1f, pivot = Offset(size.width / 2f, 0f)) {
-            drawImage(
-                image,
-                dstOffset = IntOffset(0, -w),
-                dstSize = IntSize(w, w),
-                alpha = 0.35f,
-            )
-        }
-        drawRect(
-            Brush.verticalGradient(listOf(Color.Black, Color.Transparent), 0f, size.height),
-            blendMode = BlendMode.DstIn,
-        )
-    }
-}
-
-private fun launchApp(context: Context, view: View, entry: AppEntry, bounds: Rect) {
-    val la = context.getSystemService(LauncherApps::class.java)
-    val r = android.graphics.Rect(
-        bounds.left.toInt(), bounds.top.toInt(), bounds.right.toInt(), bounds.bottom.toInt()
-    )
-    // Zoom-Animation aus dem Icon heraus
-    val options = ActivityOptions.makeScaleUpAnimation(view, r.left, r.top, r.width(), r.height()).toBundle()
-    try {
-        la.startMainActivity(entry.component, entry.user, r, options)
-    } catch (e: Exception) {
-        Toast.makeText(context, "${entry.label} lässt sich nicht öffnen", Toast.LENGTH_SHORT).show()
     }
 }
