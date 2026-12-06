@@ -73,7 +73,7 @@ class ThemeMatcher(private val context: Context) {
                 "com.google.android.apps.walletnfcrel"),
             null, listOf("wallet", "catima")),
         Role("Einstellungen", listOf("settings"),
-            listOf("com.android.settings"), null, listOf("einstellungen", "settings")),
+            listOf("de.touch6.springboard", "com.android.settings"), null, listOf("einstellungen", "settings")),
         Role("Rechner", listOf("calculator"),
             listOf("com.android.calculator2", "com.sec.android.app.popupcalculator",
                 "org.fossify.calculator", "com.google.android.calculator"),

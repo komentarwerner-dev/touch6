@@ -23,7 +23,7 @@ class AppRepository(private val context: Context) {
 
     fun load(): List<AppEntry> =
         launcherApps.getActivityList(null, Process.myUserHandle())
-            .filter { it.componentName.packageName != context.packageName }
+            .filter { it.componentName.className != MainActivity::class.java.name }
             .map {
                 AppEntry(
                     key = it.componentName.flattenToString(),

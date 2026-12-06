@@ -94,6 +94,7 @@ class IconEnv(
     val appsByKey: Map<String, AppEntry>,
     val iconSize: Dp,
     val editing: Boolean,
+    val labelSize: androidx.compose.ui.unit.TextUnit,
     val onOpenFolder: (FolderItem, Rect) -> Unit,
 )
 
@@ -153,11 +154,11 @@ fun AppIcon(entry: AppEntry, env: IconEnv, reflection: Boolean = false, showLabe
         if (reflection) {
             Box(Modifier.width(iconSize).height(iconSize * 0.32f)) {
                 bitmap?.let { Reflection(it, Modifier.fillMaxSize()) }
-                BasicText(label, Modifier.fillMaxWidth().padding(top = 3.dp), style = labelStyle,
+                BasicText(label, Modifier.fillMaxWidth().padding(top = 3.dp), style = labelStyle.copy(fontSize = env.labelSize),
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         } else {
-            BasicText(label, Modifier.fillMaxWidth().padding(top = 4.dp), style = labelStyle,
+            BasicText(label, Modifier.fillMaxWidth().padding(top = 4.dp), style = labelStyle.copy(fontSize = env.labelSize),
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -230,7 +231,7 @@ fun FolderIcon(folder: FolderItem, env: IconEnv, showLabel: Boolean = true, high
             }
         }
         if (showLabel) {
-            BasicText(folder.name, Modifier.fillMaxWidth().padding(top = 4.dp), style = labelStyle,
+            BasicText(folder.name, Modifier.fillMaxWidth().padding(top = 4.dp), style = labelStyle.copy(fontSize = env.labelSize),
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }

@@ -20,8 +20,12 @@ import androidx.documentfile.provider.DocumentFile
  *     icons/            Icons, benannt nach Paketname oder App-Name,
  *                       z. B. org.lineageos.etar.png oder Kalender.png
  */
+data class WallpaperFile(val name: String, val uri: Uri)
+
 data class ThemeData(
     val folderName: String?,
+    val wallpapers: List<WallpaperFile>,
+    val wallpaperName: String?,
     val wallpaper: ImageBitmap?,
     val dock: ImageBitmap?,
     val linen: ImageBitmap?,
@@ -29,7 +33,7 @@ data class ThemeData(
     val iconPackLabel: String?,
 ) {
     companion object {
-        val EMPTY = ThemeData(null, null, null, null, emptyMap(), null)
+        val EMPTY = ThemeData(null, emptyList(), null, null, null, null, emptyMap(), null)
     }
 }
 
@@ -39,6 +43,10 @@ class ThemeManager(private val context: Context) {
     var treeUri: Uri?
         get() = prefs.getString("tree", null)?.let(Uri::parse)
         set(value) = prefs.edit().putString("tree", value?.toString()).apply()
+
+    var wallpaperName: String?
+        get() = prefs.getString("wallpaper", null)
+        set(value) = prefs.edit().putString("wallpaper", value).apply()
 
     var iconPackPackage: String?
         get() = prefs.getString("iconpack", null)
@@ -75,9 +83,17 @@ class ThemeManager(private val context: Context) {
                 ?.associate { it.baseName to it.uri }
                 ?: emptyMap()
 
+            val images = root.filter {
+                !it.isDir && it.name.substringAfterLast('.').lowercase() in setOf("jpg", "jpeg", "png", "webp") &&
+                    it.baseName !in setOf("dock", "linen")
+            }.sortedBy { if (it.baseName == "wallpaper") "" else it.name.lowercase() }
+            val chosen = images.firstOrNull { it.name == wallpaperName } ?: find("wallpaper")
+
             ThemeData(
                 folderName = DocumentFile.fromTreeUri(context, tree)?.name,
-                wallpaper = find("wallpaper")?.let { decode(it.uri, maxDim, software = false)?.asImageBitmap() },
+                wallpapers = images.map { WallpaperFile(it.name, it.uri) },
+                wallpaperName = chosen?.name,
+                wallpaper = chosen?.let { decode(it.uri, maxDim, software = false)?.asImageBitmap() },
                 dock = find("dock")?.let { decode(it.uri, maxDim, software = false)?.asImageBitmap() },
                 linen = find("linen")?.let { decode(it.uri, 1024, software = true)?.asImageBitmap() },
                 iconFiles = icons,

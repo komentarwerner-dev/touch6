@@ -457,10 +457,10 @@ fun SpringBoard(state: LauncherState, onPickFolder: () -> Unit) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val iconSize = min(maxWidth * (57f / 320f), 76.dp)
             geo.iconPx = with(density) { iconSize.toPx() }
-            val env = IconEnv(state, appsByKey, iconSize, editing) { f, r -> folderAnchor = r; openFolderId = f.id }
+            val env = IconEnv(state, appsByKey, iconSize, editing, state.labelSize.sp) { f, r -> folderAnchor = r; openFolderId = f.id }
 
             Column(Modifier.fillMaxSize()) {
-                StatusBar()
+                StatusBar(showPercent = state.batteryPercent)
                 HorizontalPager(
                     state = pagerState,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -494,7 +494,7 @@ fun SpringBoard(state: LauncherState, onPickFolder: () -> Unit) {
                         .offset { IntOffset((drag.pos.x - half - labelPad).roundToInt(), (drag.pos.y - half).roundToInt()) }
                         .graphicsLayer { scaleX = 1.15f; scaleY = 1.15f; alpha = 0.9f }
                 ) {
-                    ItemView(item, IconEnv(state, appsByKey, iconSize, false) { _, _ -> }, showLabel = false)
+                    ItemView(item, IconEnv(state, appsByKey, iconSize, false, state.labelSize.sp) { _, _ -> }, showLabel = false)
                 }
             }
         }

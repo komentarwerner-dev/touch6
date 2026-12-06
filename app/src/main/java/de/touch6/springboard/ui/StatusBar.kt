@@ -51,7 +51,10 @@ import java.util.Locale
 private val barText = TextStyle(color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
 
 @Composable
-fun StatusBar() {
+fun StatusBar(
+    showPercent: Boolean = true,
+    background: Brush = Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.8f), Color.Black.copy(alpha = 0.6f))),
+) {
     val time by rememberClock()
     val battery by rememberBattery()
     val wifi by rememberWifiLevel()
@@ -59,7 +62,7 @@ fun StatusBar() {
     Box(
         Modifier
             .fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.8f), Color.Black.copy(alpha = 0.6f))))
+            .background(background)
             .height(26.dp)
             .padding(horizontal = 10.dp)
     ) {
@@ -73,8 +76,10 @@ fun StatusBar() {
                 ChargingBolt()
                 Spacer(Modifier.width(3.dp))
             }
-            Label("${(battery.level * 100).toInt()} %")
-            Spacer(Modifier.width(4.dp))
+            if (showPercent) {
+                Label("${(battery.level * 100).toInt()} %")
+                Spacer(Modifier.width(4.dp))
+            }
             BatteryIcon(battery.level)
         }
     }

@@ -3,13 +3,14 @@ package de.touch6.springboard
 import android.content.Context
 import android.net.Uri
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-class LauncherState(context: Context) {
+class LauncherState private constructor(context: Context) {
     private val matcher = ThemeMatcher(context)
     private var pack: IconPack? = null
     private val prefs = context.getSharedPreferences("springboard", Context.MODE_PRIVATE)
@@ -28,6 +29,30 @@ class LauncherState(context: Context) {
     var matches by mutableStateOf<Map<String, ThemeMatch>>(emptyMap()); private set
     /** Wird erhöht, wenn Icons neu geladen werden müssen. */
     var iconVersion by mutableIntStateOf(0); private set
+
+    /** Schriftgröße der App-Namen in sp. */
+    var labelSize by mutableFloatStateOf(prefs.getFloat("labelSize", 13f)); private set
+    var batteryPercent by mutableStateOf(prefs.getBoolean("batteryPercent", true)); private set
+
+    fun updateLabelSize(value: Float) {
+        labelSize = value
+        prefs.edit().putFloat("labelSize", value).apply()
+    }
+
+    fun updateBatteryPercent(value: Boolean) {
+        batteryPercent = value
+        prefs.edit().putBoolean("batteryPercent", value).apply()
+    }
+
+    suspend fun setWallpaper(name: String) {
+        themeManager.wallpaperName = name
+        reloadTheme()
+    }
+
+    /** Für Einstellungen, falls die App direkt dort gestartet wurde. */
+    suspend fun ensureLoaded() {
+        if (apps.isEmpty()) { reloadTheme(); reloadApps() }
+    }
 
     fun labelOf(app: AppEntry): String = matches[app.key]?.label ?: app.label
 
@@ -139,5 +164,15 @@ class LauncherState(context: Context) {
     private fun saveDock(keys: List<String>) {
         dock = keys
         prefs.edit().putString("dock", keys.joinToString("|")).apply()
+    }
+
+    companion object {
+        @Volatile private var instance: LauncherState? = null
+
+        /** Eine gemeinsame Instanz für Homescreen und Einstellungen. */
+        fun get(context: Context): LauncherState =
+            instance ?: synchronized(this) {
+                instance ?: LauncherState(context.applicationContext).also { instance = it }
+            }
     }
 }

@@ -37,7 +37,7 @@ class MainActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         hideSystemStatusBar()
 
-        state = LauncherState(applicationContext)
+        state = LauncherState.get(this)
         getSystemService(LauncherApps::class.java)
             .registerCallback(packageCallback, Handler(Looper.getMainLooper()))
 
