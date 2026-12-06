@@ -108,12 +108,14 @@ private class DragState {
     var mergeTarget by mutableStateOf<String?>(null)
     var mergeCandidate: String? = null
     var mergeSince = 0L
+    var reorderCandidate = -1
+    var reorderSince = 0L
     var edgeDir = 0
     var edgeJob: Job? = null
 
     fun reset() {
         edgeJob?.cancel(); edgeJob = null; edgeDir = 0
-        item = null; source = null; target = null; mergeTarget = null; mergeCandidate = null
+        item = null; source = null; target = null; mergeTarget = null; mergeCandidate = null; reorderCandidate = -1
     }
 }
 
@@ -300,22 +302,36 @@ fun SpringBoard(state: LauncherState, onPickFolder: () -> Unit) {
         val row = ((pos.y - g.top) / ch).toInt().coerceIn(0, ROWS - 1)
         val cellIndex = page * PAGE + row * COLUMNS + col
 
-        // Über einem anderen Icon verweilen → Ordner bilden
+        val now = System.currentTimeMillis()
         val under = gridDisplay.getOrNull(cellIndex)
+        val occupied = under != null && under != Placeholder
+
+        // Über der Mitte eines anderen Icons verweilen → Ordner bilden
         val center = Offset(g.left + col * cw + cw / 2, g.top + row * ch + geo.iconPx / 2)
-        if (item is AppItem && under != null && under != Placeholder &&
-            (pos - center).getDistance() < geo.iconPx * 0.33f
-        ) {
-            val now = System.currentTimeMillis()
-            if (drag.mergeCandidate != under.id) {
+        if (item is AppItem && occupied && (pos - center).getDistance() < geo.iconPx * 0.42f) {
+            drag.reorderCandidate = -1
+            if (drag.mergeCandidate != under!!.id) {
                 drag.mergeCandidate = under.id; drag.mergeSince = now; drag.mergeTarget = null
-            } else if (now - drag.mergeSince > 450) {
+            } else if (now - drag.mergeSince > 350) {
                 drag.mergeTarget = under.id
             }
             return
         }
         drag.mergeCandidate = null; drag.mergeTarget = null
-        drag.target = Target.Grid(cellIndex.coerceAtMost(gridBase.size))
+
+        // Freie Stelle → sofort; belegte Stelle → erst nach kurzem Verweilen ausweichen
+        val newTarget = cellIndex.coerceAtMost(gridBase.size)
+        val current = (drag.target as? Target.Grid)?.index
+        if (newTarget == current) { drag.reorderCandidate = -1; return }
+        if (!occupied) {
+            drag.target = Target.Grid(newTarget); drag.reorderCandidate = -1
+            return
+        }
+        if (drag.reorderCandidate != cellIndex) {
+            drag.reorderCandidate = cellIndex; drag.reorderSince = now
+        } else if (now - drag.reorderSince > 300) {
+            drag.target = Target.Grid(newTarget); drag.reorderCandidate = -1
+        }
     }
 
     fun onDrop() {
