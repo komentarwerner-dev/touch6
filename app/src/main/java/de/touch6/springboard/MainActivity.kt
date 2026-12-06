@@ -1,0 +1,77 @@
+package de.touch6.springboard
+
+import android.content.Intent
+import android.content.pm.LauncherApps
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.UserHandle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.lifecycleScope
+import de.touch6.springboard.ui.SpringBoard
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+    private lateinit var state: LauncherState
+
+    private val pickFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) lifecycleScope.launch { state.setThemeFolder(uri) }
+    }
+
+    private val packageCallback = object : LauncherApps.Callback() {
+        private fun refresh() { lifecycleScope.launch { state.reloadApps() } }
+        override fun onPackageRemoved(packageName: String, user: UserHandle) = refresh()
+        override fun onPackageAdded(packageName: String, user: UserHandle) = refresh()
+        override fun onPackageChanged(packageName: String, user: UserHandle) = refresh()
+        override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = refresh()
+        override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = refresh()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        hideSystemStatusBar()
+
+        state = LauncherState(applicationContext)
+        getSystemService(LauncherApps::class.java)
+            .registerCallback(packageCallback, Handler(Looper.getMainLooper()))
+
+        lifecycleScope.launch {
+            state.reloadTheme()
+            state.reloadApps()
+        }
+
+        setContent {
+            SpringBoard(state = state, onPickFolder = { pickFolder.launch(null) })
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // Home-Taste, während der Homescreen schon offen ist → zurück zur ersten Seite
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) state.homePresses++
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemStatusBar()
+    }
+
+    override fun onDestroy() {
+        getSystemService(LauncherApps::class.java).unregisterCallback(packageCallback)
+        super.onDestroy()
+    }
+
+    /** Android-Statusleiste ausblenden – wir zeichnen unsere eigene. */
+    private fun hideSystemStatusBar() {
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.statusBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+    }
+}
