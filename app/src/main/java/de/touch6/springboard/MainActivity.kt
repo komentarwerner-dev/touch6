@@ -57,6 +57,11 @@ class MainActivity : ComponentActivity() {
         if (intent.hasCategory(Intent.CATEGORY_HOME)) state.homePresses++
     }
 
+    override fun onResume() {
+        super.onResume()
+        lifecycleScope.launch { state.refreshIfNewDay() }
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) hideSystemStatusBar()

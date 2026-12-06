@@ -49,7 +49,35 @@ class IconLoader(private val context: Context, private val themeManager: ThemeMa
     private fun fromTheme(entry: AppEntry): Bitmap? {
         val uri = matches[entry.key]?.iconUri ?: return null
         val bmp = themeManager.decode(uri, SIZE, software = true) ?: return null
-        return if (hasOpaqueCorners(bmp)) roundCorners(bmp) else bmp
+        val shaped = if (hasOpaqueCorners(bmp)) roundCorners(bmp) else bmp
+        return if (matches[entry.key]?.label == "Kalender") drawDate(shaped) else shaped
+    }
+
+    /** Wochentag und Tag ins Kalender-Icon schreiben – wie früher, jeden Tag aktuell. */
+    private fun drawDate(src: Bitmap): Bitmap {
+        val b = src.copy(Bitmap.Config.ARGB_8888, true)
+        val c = Canvas(b)
+        val w = b.width.toFloat()
+        val now = java.util.Date()
+        val weekday = java.text.SimpleDateFormat("EEEE", java.util.Locale.getDefault()).format(now)
+        val day = java.text.SimpleDateFormat("d", java.util.Locale.getDefault()).format(now)
+        val top = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.WHITE
+            textSize = w * 0.13f
+            textAlign = Paint.Align.CENTER
+            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+            setShadowLayer(w * 0.01f, 0f, -w * 0.008f, 0x66000000)
+        }
+        c.drawText(weekday, w / 2f, w * 0.185f, top)
+        val big = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFF2B2B2B.toInt()
+            textSize = w * 0.56f
+            textAlign = Paint.Align.CENTER
+            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+            setShadowLayer(w * 0.008f, 0f, w * 0.008f, 0x55FFFFFF)
+        }
+        c.drawText(day, w / 2f, w * 0.80f, big)
+        return b
     }
 
     /** Eckige Icons (z. B. JPGs ohne Transparenz) bekommen die typischen runden Ecken. */
@@ -76,7 +104,25 @@ class IconLoader(private val context: Context, private val themeManager: ThemeMa
 
     private fun fallback(entry: AppEntry): Bitmap {
         val dpi = context.resources.displayMetrics.densityDpi
-        return glossy(entry.info.getIcon(dpi))
+        return withShadow(glossy(entry.info.getIcon(dpi)))
+    }
+
+    /** Verkleinert leicht und setzt einen Schatten darunter – so groß wie typische Theme-Icons. */
+    private fun withShadow(icon: Bitmap): Bitmap {
+        val s = SIZE
+        val sf = s.toFloat()
+        val out = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out)
+        val inset = sf * 0.035f
+        val rect = RectF(inset, inset * 0.4f, sf - inset, sf - inset * 1.6f)
+        val r = rect.width() * 0.175f
+        val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x73000000
+            maskFilter = android.graphics.BlurMaskFilter(sf * 0.018f, android.graphics.BlurMaskFilter.Blur.NORMAL)
+        }
+        c.drawRoundRect(RectF(rect.left, rect.top + sf * 0.02f, rect.right, rect.bottom + sf * 0.02f), r, r, shadow)
+        c.drawBitmap(icon, null, rect, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+        return out
     }
 
     private fun drawableToBitmap(d: Drawable): Bitmap {
@@ -120,10 +166,10 @@ class IconLoader(private val context: Context, private val themeManager: ThemeMa
         val gloss = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
                 0f, 0f, 0f, sf * 0.5f,
-                0x88FFFFFF.toInt(), 0x1AFFFFFF, Shader.TileMode.CLAMP,
+                0xB0FFFFFF.toInt(), 0x26FFFFFF, Shader.TileMode.CLAMP,
             )
         }
-        c.drawOval(RectF(-sf * 0.4f, -sf * 0.62f, sf * 1.4f, sf * 0.48f), gloss)
+        c.drawOval(RectF(-sf * 0.45f, -sf * 0.6f, sf * 1.45f, sf * 0.5f), gloss)
         c.restore()
         return bmp
     }

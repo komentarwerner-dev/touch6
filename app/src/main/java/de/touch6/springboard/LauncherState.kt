@@ -44,6 +44,14 @@ class LauncherState(context: Context) {
         rematch()
     }
 
+    private var day = today()
+    private fun today() = java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_YEAR)
+
+    /** Neuer Tag → Kalender-Icon neu zeichnen. */
+    suspend fun refreshIfNewDay() {
+        if (today() != day) { day = today(); rematch() }
+    }
+
     private suspend fun rematch() {
         val m = withContext(Dispatchers.IO) { matcher.match(apps, theme.iconFiles) }
         icons.configure(theme, pack, m)

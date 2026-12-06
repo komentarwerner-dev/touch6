@@ -2,6 +2,7 @@ package de.touch6.springboard
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 
 /** Eine App, der ein Theme-Icon (über ihre iOS-Rolle) zugeordnet wurde. */
@@ -123,6 +124,12 @@ class ThemeMatcher(private val context: Context) {
             val uri = role.files.firstNotNullOfOrNull { iconFiles[it] } ?: return@forEachIndexed
             val free = apps.filter { it.key !in used }
 
+            // Die als Standard eingestellte App (z. B. Standard-Browser) hat Vorrang.
+            val byDefault = role.category?.let { cat ->
+                pm.resolveActivity(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, cat), PackageManager.MATCH_DEFAULT_ONLY)
+                    ?.activityInfo?.packageName
+                    ?.let { pkg -> free.firstOrNull { it.packageName == pkg } }
+            }
             val byPackage = role.packages.firstNotNullOfOrNull { pkg -> free.firstOrNull { it.packageName == pkg } }
             val byCategory = role.category?.let { cat ->
                 val pkgs = pm.queryIntentActivities(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, cat), 0)
@@ -131,7 +138,7 @@ class ThemeMatcher(private val context: Context) {
             }
             val byKeyword = free.firstOrNull { app -> labelMatches(app.label, role.keywords) }
 
-            val app = byPackage ?: byCategory ?: byKeyword ?: return@forEachIndexed
+            val app = byDefault ?: byPackage ?: byCategory ?: byKeyword ?: return@forEachIndexed
             used += app.key
             result[app.key] = ThemeMatch(uri, role.label, index)
         }
