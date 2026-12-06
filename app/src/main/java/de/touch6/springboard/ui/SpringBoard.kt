@@ -608,7 +608,7 @@ private fun PageDots(count: Int, current: Int) {
 
 @Composable
 private fun Dock(items: List<Item>, env: IconEnv, dockImage: ImageBitmap?, geo: Geometry) {
-    Box(Modifier.fillMaxWidth().height(env.iconSize * 1.48f)) {
+    Box(Modifier.fillMaxWidth().height(env.iconSize * 1.36f)) {
         if (dockImage != null) {
             Image(dockImage, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
         } else {
@@ -635,8 +635,8 @@ private fun GlassShelf(modifier: Modifier) {
     Canvas(modifier) {
         val w = size.width
         val h = size.height
-        val top = h * 0.35f
-        val front = h * 0.88f
+        val top = h * 0.38f
+        val front = h * 0.95f
         val inset = w * 0.04f
         val surface = Path().apply {
             moveTo(inset, top); lineTo(w - inset, top); lineTo(w, front); lineTo(0f, front); close()

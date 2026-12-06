@@ -15,9 +15,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -58,15 +55,12 @@ fun StatusBar() {
     val time by rememberClock()
     val battery by rememberBattery()
     val wifi by rememberWifiLevel()
-    // Die Leiste liegt neben der Selfie-Kamera – so hoch wie die Aussparung, mindestens 20dp.
-    val cutout = WindowInsets.displayCutout.asPaddingValues().calculateTopPadding()
-    val barHeight = if (cutout > 20.dp) cutout else 20.dp
 
     Box(
         Modifier
             .fillMaxWidth()
             .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.8f), Color.Black.copy(alpha = 0.6f))))
-            .height(barHeight)
+            .height(20.dp)
             .padding(horizontal = 10.dp)
     ) {
         Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
