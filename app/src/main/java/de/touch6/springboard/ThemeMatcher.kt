@@ -98,7 +98,7 @@ class ThemeMatcher(private val context: Context) {
                 "com.google.android.dialer"),
             null, listOf("telefon", "phone")),
         Role("Musik", listOf("music", "ipod"),
-            listOf("org.lineageos.twelve", "org.lineageos.eleven", "com.sec.android.app.music",
+            listOf("de.touch6.springboard/.music.MusicActivity", "org.lineageos.twelve", "org.lineageos.eleven", "com.sec.android.app.music",
                 "org.fossify.musicplayer", "code.name.monkey.retromusic", "com.maxmpz.audioplayer",
                 "com.google.android.apps.youtube.music"),
             Intent.CATEGORY_APP_MUSIC, listOf("musik", "music", "twelve")),
