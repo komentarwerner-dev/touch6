@@ -112,8 +112,9 @@ fun ClassicFrame(state: LauncherState, isLauncher: Boolean = false, content: @Co
     BackHandler(enabled = tray) { tray = false }
 
     val cutout = WindowInsets.displayCutout.asPaddingValues()
-    val topBezel = maxOf(cutout.calculateTopPadding(), 28.dp)
+    // Symmetrisch wie beim iPod: oben so breit wie unten (mindestens so hoch wie die Kamera-Aussparung)
     val bottomBezel = 66.dp
+    val topBezel = maxOf(cutout.calculateTopPadding(), bottomBezel)
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     @Suppress("DEPRECATION")
     val rotation = (ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay.rotation
@@ -129,17 +130,17 @@ fun ClassicFrame(state: LauncherState, isLauncher: Boolean = false, content: @Co
         Column(Modifier.fillMaxSize().background(Color.Black)) {
             Spacer(Modifier.height(topBezel))
             screen(Modifier.weight(1f).fillMaxWidth())
-            homeBar(Modifier.fillMaxWidth().height(bottomBezel))
+            homeBar(Modifier.fillMaxWidth().height(topBezel))
         }
     } else {
         // Quer: Home-Taste auf der Seite, auf die der untere Rand gedreht wurde
         val side = maxOf(cutout.calculateLeftPadding(androidx.compose.ui.unit.LayoutDirection.Ltr),
-            cutout.calculateRightPadding(androidx.compose.ui.unit.LayoutDirection.Ltr), 28.dp)
+            cutout.calculateRightPadding(androidx.compose.ui.unit.LayoutDirection.Ltr), bottomBezel)
         val homeRight = rotation != Surface.ROTATION_270
         Row(Modifier.fillMaxSize().background(Color.Black)) {
-            if (homeRight) Spacer(Modifier.width(side)) else homeBar(Modifier.width(bottomBezel).fillMaxHeight())
+            if (homeRight) Spacer(Modifier.width(side)) else homeBar(Modifier.width(side).fillMaxHeight())
             screen(Modifier.weight(1f).fillMaxHeight())
-            if (homeRight) homeBar(Modifier.width(bottomBezel).fillMaxHeight()) else Spacer(Modifier.width(side))
+            if (homeRight) homeBar(Modifier.width(side).fillMaxHeight()) else Spacer(Modifier.width(side))
         }
     }
 }
