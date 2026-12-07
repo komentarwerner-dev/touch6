@@ -513,13 +513,15 @@ private fun NowPlaying(controller: MediaController?, player: PlayerState, onBack
             verticalArrangement = Arrangement.SpaceEvenly,
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                ControlButton(Modifier.size(64.dp)) {
+                ControlButton(Modifier.size(64.dp), onClick = {
                     if ((controller?.currentPosition ?: 0) > 3000) controller?.seekTo(0) else controller?.seekToPreviousMediaItem()
-                } { SkipGlyph(forward = false, Modifier.size(38.dp, 26.dp)) }
-                ControlButton(Modifier.size(76.dp)) {
+                }) { SkipGlyph(forward = false, Modifier.size(38.dp, 26.dp)) }
+                ControlButton(Modifier.size(76.dp), onClick = {
                     if (player.playing) controller?.pause() else controller?.play()
-                } { if (player.playing) PauseGlyph(Modifier.size(30.dp, 34.dp)) else PlayGlyph(Color.White, Modifier.size(32.dp, 36.dp)) }
-                ControlButton(Modifier.size(64.dp)) { controller?.seekToNextMediaItem() } { SkipGlyph(forward = true, Modifier.size(38.dp, 26.dp)) }
+                }) { if (player.playing) PauseGlyph(Modifier.size(30.dp, 34.dp)) else PlayGlyph(Color.White, Modifier.size(32.dp, 36.dp)) }
+                ControlButton(Modifier.size(64.dp), onClick = { controller?.seekToNextMediaItem() }) {
+                    SkipGlyph(forward = true, Modifier.size(38.dp, 26.dp))
+                }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SpeakerGlyph(small = true)
