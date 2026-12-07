@@ -253,6 +253,7 @@ private fun Viewer(ctx: Context, photos: List<Photo>, start: Int, onClose: () ->
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun ZoomImage(ctx: Context, photo: Photo, onTap: () -> Unit) {
     val img by produceState<ImageBitmap?>(null, photo.id) {
