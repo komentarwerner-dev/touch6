@@ -179,7 +179,7 @@ private fun NotesApp(ctx: Context, state: LauncherState) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         BasicText(n.title, Modifier.weight(1f), style = handwriting, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        BasicText(shortDate(n.modified), style = TextStyle(Color(0xFF9C7A3C), 15.sp, FontFamily.Cursive))
+                        BasicText(shortDate(n.modified), style = TextStyle(color = Color(0xFF9C7A3C), fontSize = 15.sp, fontFamily = FontFamily.Cursive))
                         Spacer(Modifier.width(8.dp))
                         BasicText("›", style = TextStyle(Color(0xFF9C7A3C), 22.sp))
                     }
@@ -235,7 +235,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.NoteEditor(
         BasicText(
             SimpleDateFormat("EEEE, d. MMMM yyyy, HH:mm", Locale.GERMANY).format(Date(note.modified)),
             Modifier.fillMaxWidth().padding(top = 8.dp, end = 12.dp),
-            style = TextStyle(Color(0xFF9C7A3C), 14.sp, FontFamily.Cursive, textAlign = androidx.compose.ui.text.style.TextAlign.End),
+            style = TextStyle(color = Color(0xFF9C7A3C), fontSize = 14.sp, fontFamily = FontFamily.Cursive, textAlign = androidx.compose.ui.text.style.TextAlign.End),
         )
         BasicTextField(
             value = text,
