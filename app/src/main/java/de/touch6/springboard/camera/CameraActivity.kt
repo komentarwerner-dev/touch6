@@ -107,7 +107,7 @@ class CameraActivity : ComponentActivity() {
             hide(de.touch6.springboard.ui.barsToHide(window.context))
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
-        setContent { de.touch6.springboard.ui.ClassicFrame(state) { CameraApp() } }
+        setContent { de.touch6.springboard.ui.ClassicFrame(de.touch6.springboard.LauncherState.get(this)) { CameraApp() } }
     }
 }
 
