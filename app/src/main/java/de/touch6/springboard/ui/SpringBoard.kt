@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -79,6 +80,7 @@ import de.touch6.springboard.Item
 import de.touch6.springboard.LauncherState
 import de.touch6.springboard.Placeholder
 import de.touch6.springboard.cleaned
+import de.touch6.springboard.normalizePages
 import de.touch6.springboard.folderNameFor
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -91,14 +93,14 @@ private const val PAGE = COLUMNS * ROWS
 
 /** Woher ein gezogenes Icon stammt. */
 private sealed interface Source {
-    data class Grid(val index: Int) : Source
+    data class Grid(val page: Int, val index: Int) : Source
     data class Dock(val index: Int) : Source
     data class Folder(val folderId: String, val index: Int) : Source
 }
 
 /** Wohin es beim Loslassen käme. */
 private sealed interface Target {
-    data class Grid(val index: Int) : Target
+    data class Grid(val page: Int, val index: Int) : Target
     data class Dock(val index: Int) : Target
 }
 
@@ -112,14 +114,14 @@ private class DragState {
     var mergeTarget by mutableStateOf<String?>(null)
     var mergeCandidate: String? = null
     var mergeSince = 0L
-    var reorderCandidate = -1
+    var reorderCandidate = -1L
     var reorderSince = 0L
     var edgeDir = 0
     var edgeJob: Job? = null
 
     fun reset() {
         edgeJob?.cancel(); edgeJob = null; edgeDir = 0
-        item = null; source = null; target = null; mergeTarget = null; mergeCandidate = null; reorderCandidate = -1
+        item = null; source = null; target = null; mergeTarget = null; mergeCandidate = null; reorderCandidate = -1L
     }
 }
 
@@ -154,30 +156,36 @@ fun SpringBoard(state: LauncherState, onPickFolder: () -> Unit) {
     // --- Vorschau: gezogenes Icon herausnehmen, Lücke am Ziel einfügen ---
     val dragged = drag.item
     val src = drag.source
-    val gridBase: List<Item> = state.items.mapNotNull { item ->
-        when {
-            dragged == null -> item
-            src is Source.Grid && item.id == dragged.id -> null
-            src is Source.Folder && item is FolderItem && item.id == src.folderId && dragged is AppItem ->
-                item.copy(apps = item.apps - dragged.key)
-            else -> item
+    val gridBase: List<List<Item>> = state.pages.mapIndexed { pi, page ->
+        page.mapIndexedNotNull { ii, item ->
+            when {
+                dragged == null -> item
+                src is Source.Grid && src.page == pi && src.index == ii -> null
+                src is Source.Folder && item is FolderItem && item.id == src.folderId && dragged is AppItem ->
+                    item.copy(apps = item.apps - dragged.key)
+                else -> item
+            }
         }
     }
     val dockBase: List<String> =
         if (dragged is AppItem && src is Source.Dock) state.dock - dragged.key else state.dock
     val target = drag.target
-    val gridDisplay: List<Item> =
-        if (target is Target.Grid) gridBase.toMutableList().apply { add(target.index.coerceIn(0, size), Placeholder) }
-        else gridBase
+    val gridDisplay: List<List<Item>> = if (target is Target.Grid) {
+        val m = gridBase.map { it.toMutableList() }.toMutableList()
+        while (m.size <= target.page) m.add(mutableListOf())
+        m[target.page].add(target.index.coerceIn(0, m[target.page].size), Placeholder)
+        normalizePages(m, dropEmpty = false)
+    } else gridBase
     val dockDisplay: List<Item> = dockBase.map<String, Item> { AppItem(it) }.let { list ->
         if (target is Target.Dock) list.toMutableList().apply { add(target.index.coerceIn(0, size), Placeholder) } else list
     }
-    val pages: List<List<Item>> = gridDisplay.chunked(PAGE).toMutableList().apply {
+    val pages: List<List<Item>> = gridDisplay.toMutableList().apply {
         if (isEmpty()) add(emptyList())
-        if (dragged != null) add(emptyList()) // leere Seite zum Ablegen am Ende
+        if (dragged != null && last().isNotEmpty()) add(emptyList()) // leere Seite zum Ablegen am Ende
     }
-    val pagerState = rememberPagerState { pages.size }
-    val openFolder = state.items.firstOrNull { it.id == openFolderId } as? FolderItem
+    // Seite 0 ist die Suche, danach folgen die App-Seiten
+    val pagerState = rememberPagerState(initialPage = 1) { pages.size + 1 }
+    val openFolder = state.allItems.firstOrNull { it.id == openFolderId } as? FolderItem
 
     fun exitEditing() {
         editing = false
@@ -189,14 +197,16 @@ fun SpringBoard(state: LauncherState, onPickFolder: () -> Unit) {
         when {
             openFolderId != null -> openFolderId = null
             editing -> exitEditing()
-            else -> pagerState.animateScrollToPage(0)
+            // Wie beim Original: Home auf Seite 1 öffnet die Suche
+            pagerState.currentPage == 1 -> pagerState.animateScrollToPage(0)
+            else -> pagerState.animateScrollToPage(1)
         }
     }
     BackHandler {
         when {
             openFolderId != null -> openFolderId = null
             editing -> exitEditing()
-            else -> scope.launch { pagerState.animateScrollToPage(0) }
+            else -> scope.launch { pagerState.animateScrollToPage(1) }
         }
     }
 
@@ -233,16 +243,17 @@ fun SpringBoard(state: LauncherState, onPickFolder: () -> Unit) {
             if (!r.inflate(slop).contains(pos)) return null
             return Hit(Source.Dock(idx), AppItem(state.dock[idx]), r)
         }
-        val page = pagerState.currentPage
+        val page = pagerState.currentPage - 1
+        if (page < 0) return null
         val g = geo.pageGrid[page] ?: return null
         if (!g.contains(pos)) return null
         val col = ((pos.x - g.left) / (g.width / COLUMNS)).toInt().coerceIn(0, COLUMNS - 1)
         val row = ((pos.y - g.top) / (g.height / ROWS)).toInt().coerceIn(0, ROWS - 1)
-        val idx = page * PAGE + row * COLUMNS + col
-        val item = state.items.getOrNull(idx) ?: return null
+        val idx = row * COLUMNS + col
+        val item = state.pages.getOrNull(page)?.getOrNull(idx) ?: return null
         val r = cellRect(g, ROWS, col, row)
         if (!r.inflate(slop).contains(pos)) return null
-        return Hit(Source.Grid(idx), item, r)
+        return Hit(Source.Grid(page, idx), item, r)
     }
 
     // --- Ziehen ---
@@ -251,7 +262,7 @@ fun SpringBoard(state: LauncherState, onPickFolder: () -> Unit) {
         drag.source = hit.source
         drag.pos = pos
         drag.target = when (val s = hit.source) {
-            is Source.Grid -> Target.Grid(s.index)
+            is Source.Grid -> Target.Grid(s.page, s.index)
             is Source.Dock -> Target.Dock(s.index)
             is Source.Folder -> null
         }
@@ -273,7 +284,7 @@ fun SpringBoard(state: LauncherState, onPickFolder: () -> Unit) {
                 while (true) {
                     delay(650)
                     val t = pagerState.currentPage + dir
-                    if (t in 0 until pagerState.pageCount) pagerState.animateScrollToPage(t)
+                    if (t in 1 until pagerState.pageCount) pagerState.animateScrollToPage(t)
                 }
             }
         }
@@ -298,23 +309,24 @@ fun SpringBoard(state: LauncherState, onPickFolder: () -> Unit) {
             return
         }
         handleEdge(pos)
-        val page = pagerState.currentPage
+        val page = pagerState.currentPage - 1
+        if (page < 0) return
         val g = geo.pageGrid[page] ?: return
         if (!g.contains(pos)) return
         val cw = g.width / COLUMNS
         val ch = g.height / ROWS
         val col = ((pos.x - g.left) / cw).toInt().coerceIn(0, COLUMNS - 1)
         val row = ((pos.y - g.top) / ch).toInt().coerceIn(0, ROWS - 1)
-        val cellIndex = page * PAGE + row * COLUMNS + col
+        val cell = row * COLUMNS + col
 
         val now = System.currentTimeMillis()
-        val under = gridDisplay.getOrNull(cellIndex)
+        val under = pages.getOrNull(page)?.getOrNull(cell)
         val occupied = under != null && under != Placeholder
 
         // Über der Mitte eines anderen Icons verweilen → Ordner bilden
         val center = Offset(g.left + col * cw + cw / 2, g.top + row * ch + geo.iconPx / 2)
         if (item is AppItem && occupied && (pos - center).getDistance() < geo.iconPx * 0.42f) {
-            drag.reorderCandidate = -1
+            drag.reorderCandidate = -1L
             if (drag.mergeCandidate != under!!.id) {
                 drag.mergeCandidate = under.id; drag.mergeSince = now; drag.mergeTarget = null
             } else if (now - drag.mergeSince > 350) {
@@ -325,32 +337,40 @@ fun SpringBoard(state: LauncherState, onPickFolder: () -> Unit) {
         drag.mergeCandidate = null; drag.mergeTarget = null
 
         // Freie Stelle → sofort; belegte Stelle → erst nach kurzem Verweilen ausweichen
-        val newTarget = cellIndex.coerceAtMost(gridBase.size)
-        val current = (drag.target as? Target.Grid)?.index
-        if (newTarget == current) { drag.reorderCandidate = -1; return }
+        val newTarget = Target.Grid(page, cell.coerceAtMost(gridBase.getOrNull(page)?.size ?: 0))
+        if (newTarget == drag.target) { drag.reorderCandidate = -1L; return }
         if (!occupied) {
-            drag.target = Target.Grid(newTarget); drag.reorderCandidate = -1
+            drag.target = newTarget; drag.reorderCandidate = -1L
             return
         }
-        if (drag.reorderCandidate != cellIndex) {
-            drag.reorderCandidate = cellIndex; drag.reorderSince = now
+        val key = page * 1000L + cell
+        if (drag.reorderCandidate != key) {
+            drag.reorderCandidate = key; drag.reorderSince = now
         } else if (now - drag.reorderSince > 300) {
-            drag.target = Target.Grid(newTarget); drag.reorderCandidate = -1
+            drag.target = newTarget; drag.reorderCandidate = -1L
         }
     }
 
     fun onDrop() {
         val item = drag.item ?: return drag.reset()
         val source = drag.source
-        var grid = gridBase.toMutableList()
+        var grid = gridBase.map { it.toMutableList() }.toMutableList()
         val dockList = dockBase.toMutableList()
         val t = drag.target
         val m = drag.mergeTarget
-        val mergeIdx = m?.let { id -> grid.indexOfFirst { it.id == id } } ?: -1
+
+        fun insert(page: Int, index: Int, it: Item) {
+            while (grid.size <= page) grid.add(mutableListOf())
+            grid[page].add(index.coerceIn(0, grid[page].size), it)
+        }
+        val mergeAt = m?.let { id ->
+            grid.withIndex().firstNotNullOfOrNull { (pi, p) -> p.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.let { pi to it } }
+        }
 
         when {
-            item is AppItem && mergeIdx >= 0 -> {
-                grid[mergeIdx] = when (val under = grid[mergeIdx]) {
+            item is AppItem && mergeAt != null -> {
+                val (pi, ii) = mergeAt
+                grid[pi][ii] = when (val under = grid[pi][ii]) {
                     is AppItem -> FolderItem(
                         "f" + System.currentTimeMillis(),
                         folderNameFor(appsByKey[under.key]),
@@ -361,17 +381,17 @@ fun SpringBoard(state: LauncherState, onPickFolder: () -> Unit) {
                 }
             }
             t is Target.Dock && item is AppItem -> dockList.add(t.index.coerceIn(0, dockList.size), item.key)
-            t is Target.Grid -> grid.add(t.index.coerceIn(0, grid.size), item)
+            t is Target.Grid -> insert(t.page, t.index, item)
             else -> when (source) { // kein Ziel → zurück an den Ursprung
-                is Source.Grid -> grid.add(source.index.coerceIn(0, grid.size), item)
+                is Source.Grid -> insert(source.page, source.index, item)
                 is Source.Dock -> if (item is AppItem) dockList.add(source.index.coerceIn(0, dockList.size), item.key)
                 is Source.Folder, null -> {
-                    grid = state.items.toMutableList()
+                    grid = state.pages.map { it.toMutableList() }.toMutableList()
                     dockList.clear(); dockList.addAll(state.dock)
                 }
             }
         }
-        state.commitLayout(grid.cleaned(), dockList)
+        state.commitLayout(grid, dockList)
         drag.reset()
     }
 
@@ -466,9 +486,13 @@ fun SpringBoard(state: LauncherState, onPickFolder: () -> Unit) {
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     beyondViewportPageCount = 1,
                 ) { p ->
+                    if (p == 0) {
+                        SpotlightPage(state, appsByKey)
+                        return@HorizontalPager
+                    }
                     AppPage(
-                        page = p,
-                        items = pages.getOrElse(p) { emptyList() },
+                        page = p - 1,
+                        items = pages.getOrElse(p - 1) { emptyList() },
                         env = env,
                         geo = geo,
                         mergeTarget = drag.mergeTarget,
@@ -476,7 +500,7 @@ fun SpringBoard(state: LauncherState, onPickFolder: () -> Unit) {
                         onLongPressEmpty = { if (!editing) showSettings = true },
                     )
                 }
-                PageDots(count = pages.size, current = pagerState.currentPage)
+                PageDots(count = pages.size + 1, current = pagerState.currentPage)
                 Dock(dockDisplay, env, theme.dock, geo)
                 Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
             }
@@ -599,13 +623,21 @@ private fun PageDots(count: Int, current: Int) {
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (count > 1) repeat(count) { i ->
-            Box(
+        repeat(count) { i ->
+            val color = if (i == current) Color.White else Color.White.copy(alpha = 0.35f)
+            if (i == 0) {
+                // Lupe für die Suche
+                Canvas(Modifier.padding(horizontal = 4.dp).size(8.dp)) {
+                    val r = size.width * 0.32f
+                    drawCircle(color, r, Offset(r + 1f, r + 1f), style = Stroke(1.6.dp.toPx()))
+                    drawLine(color, Offset(r * 1.7f, r * 1.7f), Offset(size.width, size.height), 1.8.dp.toPx())
+                }
+            } else Box(
                 Modifier
                     .padding(horizontal = 4.dp)
                     .size(6.dp)
                     .clip(CircleShape)
-                    .background(if (i == current) Color.White else Color.White.copy(alpha = 0.35f))
+                    .background(color)
             )
         }
     }

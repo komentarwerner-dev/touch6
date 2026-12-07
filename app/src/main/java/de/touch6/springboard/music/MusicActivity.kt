@@ -107,7 +107,9 @@ class MusicActivity : ComponentActivity() {
         openNowPlaying = intent.getBooleanExtra("nowPlaying", false)
         val state = LauncherState.get(this)
         setContent {
-            MusicApp(state, controller, openNowPlaying) { openNowPlaying = it }
+            de.touch6.springboard.ui.ClassicFrame(state) {
+                MusicApp(state, controller, openNowPlaying) { openNowPlaying = it }
+            }
         }
     }
 
@@ -136,7 +138,7 @@ class MusicActivity : ComponentActivity() {
 
     private fun hideBars() {
         WindowInsetsControllerCompat(window, window.decorView).apply {
-            hide(WindowInsetsCompat.Type.statusBars())
+            hide(de.touch6.springboard.ui.barsToHide(window.context))
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
     }

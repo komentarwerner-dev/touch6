@@ -149,6 +149,7 @@ fun AppIcon(entry: AppEntry, env: IconEnv, reflection: Boolean = false, showLabe
                 Box(Modifier.fillMaxSize().clip(RoundedCornerShape(iconSize * 0.175f)).background(Color.White.copy(alpha = 0.2f)))
             }
             if (env.editing && entry.isDeletable()) DeleteBadge()
+            if (entry.packageName != context.packageName) CountBadge(de.touch6.springboard.system.Badges.counts[entry.packageName] ?: 0)
         }
         if (!showLabel) return@Column
         if (reflection) {
@@ -195,9 +196,10 @@ fun FolderIcon(folder: FolderItem, env: IconEnv, showLabel: Boolean = true, high
                 .onGloballyPositioned { bounds = it.boundsInRoot() }
                 .wiggle(env.editing, folder.id.hashCode())
                 .graphicsLayer { if (highlight) { scaleX = 1.2f; scaleY = 1.2f } }
-                .clip(shape)
-                .background(Color.Black.copy(alpha = 0.42f))
         ) {
+          val folderCount = folder.apps.mapNotNull { env.appsByKey[it]?.packageName }.distinct()
+              .sumOf { de.touch6.springboard.system.Badges.counts[it] ?: 0 }
+          Box(Modifier.fillMaxSize().clip(shape).background(Color.Black.copy(alpha = 0.42f))) {
             // Innenschatten oben, Lichtkante unten → wirkt eingelassen
             Box(
                 Modifier.fillMaxSize().background(
@@ -229,11 +231,37 @@ fun FolderIcon(folder: FolderItem, env: IconEnv, showLabel: Boolean = true, high
                     }
                 }
             }
+          }
+          CountBadge(folderCount)
         }
         if (showLabel) {
+            Box(Modifier.size(0.dp)) {}
             BasicText(folder.name, Modifier.fillMaxWidth().padding(top = 4.dp), style = labelStyle.copy(fontSize = env.labelSize),
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+    }
+}
+
+/** Rotes Zahlen-Kennzeichen oben rechts am Icon. */
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.CountBadge(count: Int) {
+    if (count <= 0) return
+    val text = if (count > 99) "99+" else count.toString()
+    Box(
+        Modifier
+            .align(Alignment.TopEnd)
+            .offset(9.dp, (-9).dp)
+            .height(24.dp)
+            .width(if (text.length == 1) 24.dp else (14 + text.length * 9).dp)
+            .clip(RoundedCornerShape(50))
+            .background(Color.White)
+            .padding(2.dp)
+            .clip(RoundedCornerShape(50))
+            .background(Brush.verticalGradient(listOf(Color(0xFFF7685E), Color(0xFFD61A10), Color(0xFFC01208)))),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.fillMaxWidth().height(9.dp).align(Alignment.TopCenter).background(Color.White.copy(alpha = 0.22f)))
+        BasicText(text, style = TextStyle(Color.White, 13.sp, FontWeight.Bold))
     }
 }
 

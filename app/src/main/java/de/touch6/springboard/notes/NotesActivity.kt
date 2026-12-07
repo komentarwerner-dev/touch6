@@ -85,7 +85,7 @@ class NotesActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         hideBars()
         val state = LauncherState.get(this)
-        setContent { NotesApp(this, state) }
+        setContent { de.touch6.springboard.ui.ClassicFrame(state) { NotesApp(this, state) } }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -95,7 +95,7 @@ class NotesActivity : ComponentActivity() {
 
     private fun hideBars() {
         WindowInsetsControllerCompat(window, window.decorView).apply {
-            hide(WindowInsetsCompat.Type.statusBars())
+            hide(de.touch6.springboard.ui.barsToHide(window.context))
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
     }

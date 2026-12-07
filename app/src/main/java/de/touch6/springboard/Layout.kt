@@ -19,6 +19,39 @@ data object Placeholder : Item {
     override val id: String = "__placeholder__"
 }
 
+const val PAGE_SIZE = 20
+
+/** Seiten auffüllen: Zu volle Seiten schieben ihre letzten Icons auf die nächste. */
+fun normalizePages(pages: List<List<Item>>, dropEmpty: Boolean = true): List<List<Item>> {
+    val out = mutableListOf<List<Item>>()
+    var carry = emptyList<Item>()
+    for (p in pages) {
+        val cur = carry + p
+        out += cur.take(PAGE_SIZE)
+        carry = cur.drop(PAGE_SIZE)
+    }
+    while (carry.isNotEmpty()) { out += carry.take(PAGE_SIZE); carry = carry.drop(PAGE_SIZE) }
+    val result = if (dropEmpty) out.filter { it.isNotEmpty() } else out
+    return result.ifEmpty { listOf(emptyList()) }
+}
+
+fun List<List<Item>>.cleanedPages(): List<List<Item>> = normalizePages(map { it.cleaned() })
+
+fun List<List<Item>>.withoutAppInPages(key: String): List<List<Item>> = map { it.withoutApp(key) }
+
+object PageCodec {
+    fun encode(pages: List<List<Item>>): String =
+        JSONArray().apply { pages.forEach { put(JSONArray(LayoutCodec.encode(it))) } }.toString()
+
+    /** Liest das Seitenformat – oder die frühere flache Liste (wird in 20er-Seiten geteilt). */
+    fun decode(json: String): List<List<Item>> = runCatching {
+        val arr = JSONArray(json)
+        if (arr.length() > 0 && arr.get(0) is JSONArray) {
+            (0 until arr.length()).map { LayoutCodec.decode(arr.getJSONArray(it).toString()) }
+        } else LayoutCodec.decode(json).chunked(PAGE_SIZE)
+    }.getOrDefault(emptyList())
+}
+
 object LayoutCodec {
     fun encode(items: List<Item>): String {
         val arr = JSONArray()

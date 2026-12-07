@@ -21,8 +21,9 @@ class LauncherState private constructor(context: Context) {
     var apps by mutableStateOf<List<AppEntry>>(emptyList()); private set
     var theme by mutableStateOf(ThemeData.EMPTY); private set
     var dock by mutableStateOf<List<String>>(emptyList()); private set
-    /** Homescreen-Anordnung (alle Seiten hintereinander). */
-    var items by mutableStateOf<List<Item>>(emptyList()); private set
+    /** Homescreen-Anordnung, Seite für Seite. */
+    var pages by mutableStateOf<List<List<Item>>>(emptyList()); private set
+    val allItems: List<Item> get() = pages.flatten()
     var homePresses by mutableIntStateOf(0)
 
     /** Theme-Zuordnungen (App-Key → iOS-Icon/-Name). */
@@ -34,6 +35,12 @@ class LauncherState private constructor(context: Context) {
     var labelSize by mutableFloatStateOf(prefs.getFloat("labelSize", 13f)); private set
     var batteryPercent by mutableStateOf(prefs.getBoolean("batteryPercent", true)); private set
     var lockEnabled by mutableStateOf(prefs.getBoolean("lockEnabled", false)); private set
+    var frameEnabled by mutableStateOf(prefs.getBoolean("frameEnabled", true)); private set
+
+    fun updateFrameEnabled(value: Boolean) {
+        frameEnabled = value
+        prefs.edit().putBoolean("frameEnabled", value).apply()
+    }
 
     fun updateLockEnabled(value: Boolean) {
         lockEnabled = value
@@ -66,7 +73,7 @@ class LauncherState private constructor(context: Context) {
         prefs.getString("dock", null)?.let { saved ->
             dock = saved.split('|').filter { it.isNotBlank() }
         }
-        prefs.getString("layout", null)?.let { items = LayoutCodec.decode(it) }
+        prefs.getString("layout", null)?.let { pages = PageCodec.decode(it) }
     }
 
     suspend fun reloadApps() {
@@ -99,39 +106,43 @@ class LauncherState private constructor(context: Context) {
         if (apps.isEmpty()) return
         val installed = apps.map { it.key }.toSet()
         val newDock = dock.filter { it in installed }
-        var list = items.mapNotNull { item ->
-            when (item) {
-                is AppItem -> item.takeIf { it.key in installed && it.key !in newDock }
-                is FolderItem -> item.copy(apps = item.apps.filter { it in installed && it !in newDock })
-                    .takeIf { it.apps.isNotEmpty() }
-                Placeholder -> null
+        val kept = pages.map { page ->
+            page.mapNotNull { item ->
+                when (item) {
+                    is AppItem -> item.takeIf { it.key in installed && it.key !in newDock }
+                    is FolderItem -> item.copy(apps = item.apps.filter { it in installed && it !in newDock })
+                        .takeIf { it.apps.isNotEmpty() }
+                    Placeholder -> null
+                }
             }
         }
         val placed = HashSet<String>().apply {
             addAll(newDock)
-            list.forEach { if (it is AppItem) add(it.key) else if (it is FolderItem) addAll(it.apps) }
+            kept.flatten().forEach { if (it is AppItem) add(it.key) else if (it is FolderItem) addAll(it.apps) }
         }
         val fresh = apps.filter { it.key !in placed }
             .sortedWith(compareBy({ matches[it.key]?.order ?: Int.MAX_VALUE }, { labelOf(it).lowercase() }))
             .map { AppItem(it.key) }
-        list = list + fresh
-        if (list != items || newDock != dock) commitLayout(list, newDock)
+        // Neue Apps hinten auf die letzte Seite (und ggf. weitere)
+        val withNew = if (fresh.isEmpty()) kept else kept.dropLast(1) + listOf((kept.lastOrNull() ?: emptyList()) + fresh)
+        val result = normalizePages(withNew)
+        if (result != pages || newDock != dock) commitLayout(result, newDock)
     }
 
-    fun commitLayout(newItems: List<Item>, newDock: List<String>) {
-        items = newItems.cleaned()
-        prefs.edit().putString("layout", LayoutCodec.encode(items)).apply()
+    fun commitLayout(newPages: List<List<Item>>, newDock: List<String>) {
+        pages = newPages.cleanedPages()
+        prefs.edit().putString("layout", PageCodec.encode(pages)).apply()
         saveDock(newDock)
     }
 
     fun resetLayout() {
-        items = emptyList()
+        pages = emptyList()
         prefs.edit().remove("layout").apply()
         sync()
     }
 
     fun renameFolder(id: String, name: String) {
-        commitLayout(items.map { if (it is FolderItem && it.id == id) it.copy(name = name) else it }, dock)
+        commitLayout(pages.map { p -> p.map { if (it is FolderItem && it.id == id) it.copy(name = name) else it } }, dock)
     }
 
     suspend fun reloadTheme() {
@@ -163,8 +174,8 @@ class LauncherState private constructor(context: Context) {
     fun dockFull() = dock.size >= 4
 
     fun toggleDock(entry: AppEntry) {
-        if (isInDock(entry)) commitLayout(items + AppItem(entry.key), dock - entry.key)
-        else if (!dockFull()) commitLayout(items.withoutApp(entry.key), dock + entry.key)
+        if (isInDock(entry)) commitLayout(pages.dropLast(1) + listOf((pages.lastOrNull() ?: emptyList()) + AppItem(entry.key)), dock - entry.key)
+        else if (!dockFull()) commitLayout(pages.withoutAppInPages(entry.key), dock + entry.key)
     }
 
     private fun saveDock(keys: List<String>) {

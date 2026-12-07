@@ -80,7 +80,7 @@ class ClockActivity : ComponentActivity() {
         hideBars()
         val state = LauncherState.get(this)
         val startTab = intent.getIntExtra("tab", 0)
-        setContent { ClockApp(state, startTab) }
+        setContent { de.touch6.springboard.ui.ClassicFrame(state) { ClockApp(state, startTab) } }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -90,7 +90,7 @@ class ClockActivity : ComponentActivity() {
 
     private fun hideBars() {
         WindowInsetsControllerCompat(window, window.decorView).apply {
-            hide(WindowInsetsCompat.Type.statusBars())
+            hide(de.touch6.springboard.ui.barsToHide(window.context))
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
     }

@@ -62,7 +62,7 @@ class CalculatorActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         hideBars()
         val state = LauncherState.get(this)
-        setContent { Calculator(state) }
+        setContent { de.touch6.springboard.ui.ClassicFrame(state) { Calculator(state) } }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -72,7 +72,7 @@ class CalculatorActivity : ComponentActivity() {
 
     private fun hideBars() {
         WindowInsetsControllerCompat(window, window.decorView).apply {
-            hide(WindowInsetsCompat.Type.statusBars())
+            hide(de.touch6.springboard.ui.barsToHide(window.context))
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
     }

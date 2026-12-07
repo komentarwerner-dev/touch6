@@ -90,7 +90,7 @@ class SettingsActivity : ComponentActivity() {
         hideSystemStatusBar()
         state = LauncherState.get(this)
         lifecycleScope.launch { state.ensureLoaded() }
-        setContent { SettingsApp(state, onPickFolder = { pickFolder.launch(null) }, onClose = { finish() }) }
+        setContent { de.touch6.springboard.ui.ClassicFrame(state) { SettingsApp(state, onPickFolder = { pickFolder.launch(null) }, onClose = { finish() }) } }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -100,7 +100,7 @@ class SettingsActivity : ComponentActivity() {
 
     private fun hideSystemStatusBar() {
         WindowInsetsControllerCompat(window, window.decorView).apply {
-            hide(WindowInsetsCompat.Type.statusBars())
+            hide(de.touch6.springboard.ui.barsToHide(window.context))
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
     }
@@ -343,6 +343,18 @@ private fun GeneralScreen(state: LauncherState, push: (Screen) -> Unit) {
     }
     Group {
         SettingsRow("Akku in Prozent", trailing = { ClassicSwitch(state.batteryPercent) { state.updateBatteryPercent(it) } })
+    }
+    Group(footer = "Schwarzer Rand oben und unten mit runder Home-Taste. Lange oder doppelt drücken öffnet die zuletzt benutzten Apps.") {
+        SettingsRow("Rahmen & Home-Taste", trailing = { ClassicSwitch(state.frameEnabled) { state.updateFrameEnabled(it) } })
+    }
+    val badgesOn = remember { de.touch6.springboard.system.Badges.enabled(ctx) }
+    val usageOn = remember { de.touch6.springboard.system.Recents.hasAccess(ctx) }
+    Group {
+        SettingsRow("App-Kennzeichen", value = if (badgesOn) "Ein" else "Aus", chevron = true,
+            onClick = { ctx.open(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) })
+        Divider()
+        SettingsRow("Zuletzt benutzte Apps", value = if (usageOn) "Ein" else "Aus", chevron = true,
+            onClick = { ctx.open(Settings.ACTION_USAGE_ACCESS_SETTINGS) })
     }
     var needOverlay by remember { mutableStateOf(false) }
     Group(

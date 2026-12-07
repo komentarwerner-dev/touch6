@@ -48,7 +48,9 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            SpringBoard(state = state, onPickFolder = { pickFolder.launch(null) })
+            de.touch6.springboard.ui.ClassicFrame(state, isLauncher = true) {
+                SpringBoard(state = state, onPickFolder = { pickFolder.launch(null) })
+            }
         }
     }
 
@@ -76,7 +78,7 @@ class MainActivity : ComponentActivity() {
     /** Android-Statusleiste ausblenden – wir zeichnen unsere eigene. */
     private fun hideSystemStatusBar() {
         WindowInsetsControllerCompat(window, window.decorView).apply {
-            hide(WindowInsetsCompat.Type.statusBars())
+            hide(de.touch6.springboard.ui.barsToHide(window.context))
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
     }

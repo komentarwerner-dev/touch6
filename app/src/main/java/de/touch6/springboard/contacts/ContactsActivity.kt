@@ -93,11 +93,11 @@ class ContactsActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowInsetsControllerCompat(window, window.decorView).apply {
-            hide(WindowInsetsCompat.Type.statusBars())
+            hide(de.touch6.springboard.ui.barsToHide(window.context))
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
         val state = LauncherState.get(this)
-        setContent { ContactsApp(state) }
+        setContent { de.touch6.springboard.ui.ClassicFrame(state) { ContactsApp(state) } }
     }
 }
 
