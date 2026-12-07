@@ -56,8 +56,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        // Home-Taste, während der Homescreen schon offen ist → zurück zur ersten Seite
-        if (intent.hasCategory(Intent.CATEGORY_HOME)) state.homePresses++
+        // Nur wenn der Homescreen schon sichtbar war. Kommt man aus einer App zurück,
+        // bleibt man auf der Seite, auf der man war.
+        val wasVisible = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+        if (intent.hasCategory(Intent.CATEGORY_HOME) && wasVisible) state.homePresses++
     }
 
     override fun onResume() {

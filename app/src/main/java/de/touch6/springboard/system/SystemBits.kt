@@ -57,6 +57,29 @@ object Recents {
         prefs(ctx).edit().putString("own", o.toString()).apply()
     }
 
+    /** App aus der Leiste entfernen – bis sie wieder benutzt wird. */
+    fun dismiss(ctx: Context, app: AppEntry) {
+        val o = runCatching { JSONObject(prefs(ctx).getString("dismissed", "{}")) }.getOrDefault(JSONObject())
+        o.put(app.key, System.currentTimeMillis())
+        prefs(ctx).edit().putString("dismissed", o.toString()).apply()
+        if (app.packageName == ctx.packageName) {
+            // Eigene App: ihre Aufgabe wirklich beenden
+            val am = ctx.getSystemService(android.app.ActivityManager::class.java)
+            am.appTasks.filter { t ->
+                val info = runCatching { t.taskInfo }.getOrNull()
+                (info?.baseIntent?.component ?: info?.baseActivity) == app.component
+            }.forEach { runCatching { it.finishAndRemoveTask() } }
+        } else {
+            // Fremde App: Android erlaubt nur, sie im Hintergrund zu schließen
+            runCatching { ctx.getSystemService(android.app.ActivityManager::class.java).killBackgroundProcesses(app.packageName) }
+        }
+    }
+
+    private fun dismissedAt(ctx: Context): Map<String, Long> = runCatching {
+        val o = JSONObject(prefs(ctx).getString("dismissed", "{}"))
+        o.keys().asSequence().associateWith { o.getLong(it) }
+    }.getOrDefault(emptyMap())
+
     fun hasAccess(ctx: Context): Boolean {
         val ops = ctx.getSystemService(AppOpsManager::class.java)
         return ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), ctx.packageName) == AppOpsManager.MODE_ALLOWED
@@ -79,6 +102,10 @@ object Recents {
             val o = JSONObject(prefs(ctx).getString("own", "{}"))
             o.keys().forEach { key -> apps.firstOrNull { it.key == key }?.let { result += it to o.getLong(key) } }
         }
-        return result.sortedByDescending { it.second }.map { it.first }.distinctBy { it.key }.take(16)
+        val dismissed = dismissedAt(ctx)
+        return result.sortedByDescending { it.second }
+            .distinctBy { it.first.key }
+            .filter { (app, used) -> used > (dismissed[app.key] ?: 0L) }
+            .map { it.first }.take(16)
     }
 }

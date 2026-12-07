@@ -53,6 +53,7 @@ private val barText = TextStyle(color = Color.White, fontSize = 14.sp, fontWeigh
 @Composable
 fun StatusBar(
     showPercent: Boolean = true,
+    carrier: String = "iPod",
     background: Brush = Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.8f), Color.Black.copy(alpha = 0.6f))),
 ) {
     val time by rememberClock()
@@ -67,10 +68,11 @@ fun StatusBar(
             .padding(horizontal = 10.dp)
     ) {
         Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
-            Label(time)
+            Label(carrier)
             Spacer(Modifier.width(6.dp))
             WifiIcon(wifi)
         }
+        Label(time, Modifier.align(Alignment.Center))
         Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
             if (battery.charging) {
                 ChargingBolt()

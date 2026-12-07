@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -191,15 +192,17 @@ private fun Tray(state: LauncherState, modifier: Modifier, onClose: () -> Unit) 
     val ctx = LocalContext.current
     val view = LocalView.current
     val linen = rememberLinenBrush(state.theme.linen)
-    val recents by produceState(emptyList<de.touch6.springboard.AppEntry>(), state.apps) {
+    var reload by remember { mutableStateOf(0) }
+    var editing by remember { mutableStateOf(false) }
+    val recents by produceState(emptyList<de.touch6.springboard.AppEntry>(), state.apps, reload) {
         value = withContext(Dispatchers.IO) { Recents.list(ctx, state.apps) }
     }
-    Box(modifier.background(linen)) {
+    Box(modifier.background(linen).pointerInput(Unit) { detectTapGestures { editing = false } }) {
         Box(Modifier.fillMaxWidth().height(6.dp).background(Brush.verticalGradient(listOf(Color.Black.copy(0.7f), Color.Transparent))))
         if (recents.isEmpty()) {
             Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                 BasicText(
-                    if (Recents.hasAccess(ctx)) "Noch keine zuletzt benutzten Apps" else "Für fremde Apps braucht die Leiste Zugriff auf die Nutzungsdaten.",
+                    if (Recents.hasAccess(ctx)) "Keine zuletzt benutzten Apps" else "Für fremde Apps braucht die Leiste Zugriff auf die Nutzungsdaten.",
                     style = TextStyle(Color(0xFFCCCCCC), 14.sp, textAlign = TextAlign.Center),
                 )
                 if (!Recents.hasAccess(ctx)) {
@@ -215,11 +218,21 @@ private fun Tray(state: LauncherState, modifier: Modifier, onClose: () -> Unit) 
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 recents.forEach { app ->
+                    fun close() { Recents.dismiss(ctx, app); reload++ }
                     Column(
-                        Modifier.width(84.dp).clickable { onClose(); launchApp(ctx, view, app, Rect.Zero) },
+                        Modifier.width(84.dp).pointerInput(app.key, editing) {
+                            detectTapGestures(
+                                // Lange drücken: wackeln + rotes Minus, wie beim Original
+                                onLongPress = { editing = true },
+                                onTap = { if (editing) close() else { onClose(); launchApp(ctx, view, app, Rect.Zero) } },
+                            )
+                        },
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Box(Modifier.size(58.dp)) { rememberIcon(app, state)?.let { Image(it, null, Modifier.fillMaxSize()) } }
+                        Box(Modifier.size(58.dp).wiggle(editing, app.key.hashCode())) {
+                            rememberIcon(app, state)?.let { Image(it, null, Modifier.fillMaxSize()) }
+                            if (editing) MinusBadge(Modifier.align(Alignment.TopStart).offset((-8).dp, (-8).dp))
+                        }
                         BasicText(state.labelOf(app), Modifier.padding(top = 4.dp), style = labelStyle.copy(fontSize = 12.sp),
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -229,3 +242,13 @@ private fun Tray(state: LauncherState, modifier: Modifier, onClose: () -> Unit) 
     }
 }
 
+/** Rotes Minus zum Beenden. */
+@Composable
+private fun MinusBadge(modifier: Modifier) {
+    Canvas(modifier.size(24.dp)) {
+        val r = size.minDimension / 2
+        drawCircle(Brush.verticalGradient(listOf(Color(0xFFF7685E), Color(0xFFC01208))), r, center)
+        drawCircle(Color.White, r - 1.dp.toPx(), center, style = Stroke(2.dp.toPx()))
+        drawLine(Color.White, Offset(center.x - r * 0.42f, center.y), Offset(center.x + r * 0.42f, center.y), 3.dp.toPx())
+    }
+}
