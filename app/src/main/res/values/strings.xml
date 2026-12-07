@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">SpringBoard</string>
+    <string name="keyboard_name">Touch6-Tastatur</string>
+    <string name="subtype_de">Deutsch</string>
 </resources>

@@ -365,7 +365,11 @@ private fun GeneralScreen(state: LauncherState, push: (Screen) -> Unit) {
     Group {
         SettingsRow("Datum & Uhrzeit", chevron = true, onClick = { ctx.open(Settings.ACTION_DATE_SETTINGS) })
         Divider()
-        SettingsRow("Tastatur", chevron = true, onClick = { ctx.open(Settings.ACTION_INPUT_METHOD_SETTINGS) })
+        SettingsRow("Tastaturen", chevron = true, onClick = { ctx.open(Settings.ACTION_INPUT_METHOD_SETTINGS) })
+        Divider()
+        SettingsRow("Tastatur wählen", chevron = true, onClick = {
+            ctx.getSystemService(android.view.inputmethod.InputMethodManager::class.java).showInputMethodPicker()
+        })
         Divider()
         SettingsRow("Landeseinstellungen", chevron = true, onClick = { ctx.open(Settings.ACTION_LOCALE_SETTINGS) })
     }
