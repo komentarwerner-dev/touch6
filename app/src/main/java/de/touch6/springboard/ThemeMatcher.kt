@@ -50,7 +50,7 @@ class ThemeMatcher(private val context: Context) {
             listOf("org.breezyweather", "com.sec.android.daemonapp"),
             null, listOf("wetter", "weather")),
         Role("Notizen", listOf("notes"),
-            listOf("org.fossify.notes", "com.samsung.android.app.notes", "net.gsantner.markor",
+            listOf("de.touch6.springboard/.notes.NotesActivity", "org.fossify.notes", "com.samsung.android.app.notes", "net.gsantner.markor",
                 "com.google.android.keep"),
             null, listOf("notizen", "notes", "notiz")),
         Role("Erinnerungen", listOf("reminders"),

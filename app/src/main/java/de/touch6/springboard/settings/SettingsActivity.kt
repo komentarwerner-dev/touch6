@@ -344,6 +344,24 @@ private fun GeneralScreen(state: LauncherState, push: (Screen) -> Unit) {
     Group {
         SettingsRow("Akku in Prozent", trailing = { ClassicSwitch(state.batteryPercent) { state.updateBatteryPercent(it) } })
     }
+    var needOverlay by remember { mutableStateOf(false) }
+    Group(
+        footer = if (needOverlay) "Bitte erlaube „Über anderen Apps einblenden“ und schalte dann erneut ein."
+        else "Mit PIN oder Muster fragt Android nach dem Streichen zusätzlich danach.",
+    ) {
+        SettingsRow("Sperrbildschirm", trailing = {
+            ClassicSwitch(state.lockEnabled) { on ->
+                if (on && !de.touch6.springboard.lock.LockControl.canShow(ctx)) {
+                    needOverlay = true
+                    ctx.open(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, data = Uri.parse("package:${ctx.packageName}"))
+                } else {
+                    needOverlay = false
+                    state.updateLockEnabled(on)
+                    if (on) de.touch6.springboard.lock.LockControl.start(ctx) else de.touch6.springboard.lock.LockControl.stop(ctx)
+                }
+            }
+        })
+    }
     Group {
         SettingsRow("Datum & Uhrzeit", chevron = true, onClick = { ctx.open(Settings.ACTION_DATE_SETTINGS) })
         Divider()

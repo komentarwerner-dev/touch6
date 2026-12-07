@@ -33,6 +33,12 @@ class LauncherState private constructor(context: Context) {
     /** Schriftgröße der App-Namen in sp. */
     var labelSize by mutableFloatStateOf(prefs.getFloat("labelSize", 13f)); private set
     var batteryPercent by mutableStateOf(prefs.getBoolean("batteryPercent", true)); private set
+    var lockEnabled by mutableStateOf(prefs.getBoolean("lockEnabled", false)); private set
+
+    fun updateLockEnabled(value: Boolean) {
+        lockEnabled = value
+        prefs.edit().putBoolean("lockEnabled", value).apply()
+    }
 
     fun updateLabelSize(value: Float) {
         labelSize = value

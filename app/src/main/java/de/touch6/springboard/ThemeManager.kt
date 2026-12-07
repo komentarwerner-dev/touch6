@@ -15,6 +15,7 @@ import androidx.documentfile.provider.DocumentFile
  *
  *   Theme/
  *     wallpaper.png     Homescreen-Hintergrund
+ *     lockscreen.png    (optional) eigener Sperrbildschirm-Hintergrund
  *     dock.png          (optional) eigenes Dock-Bild
  *     linen.png         (optional) Stoff-Hintergrund für Ordner (wird gekachelt)
  *     icons/            Icons, benannt nach Paketname oder App-Name,
@@ -27,13 +28,14 @@ data class ThemeData(
     val wallpapers: List<WallpaperFile>,
     val wallpaperName: String?,
     val wallpaper: ImageBitmap?,
+    val lockWallpaper: ImageBitmap?,
     val dock: ImageBitmap?,
     val linen: ImageBitmap?,
     val iconFiles: Map<String, Uri>,
     val iconPackLabel: String?,
 ) {
     companion object {
-        val EMPTY = ThemeData(null, emptyList(), null, null, null, null, emptyMap(), null)
+        val EMPTY = ThemeData(null, emptyList(), null, null, null, null, null, emptyMap(), null)
     }
 }
 
@@ -85,7 +87,7 @@ class ThemeManager(private val context: Context) {
 
             val images = root.filter {
                 !it.isDir && it.name.substringAfterLast('.').lowercase() in setOf("jpg", "jpeg", "png", "webp") &&
-                    it.baseName !in setOf("dock", "linen")
+                    it.baseName !in setOf("dock", "linen", "lockscreen")
             }.sortedBy { if (it.baseName == "wallpaper") "" else it.name.lowercase() }
             val chosen = images.firstOrNull { it.name == wallpaperName } ?: find("wallpaper")
 
@@ -94,6 +96,7 @@ class ThemeManager(private val context: Context) {
                 wallpapers = images.map { WallpaperFile(it.name, it.uri) },
                 wallpaperName = chosen?.name,
                 wallpaper = chosen?.let { decode(it.uri, maxDim, software = false)?.asImageBitmap() },
+                lockWallpaper = find("lockscreen")?.let { decode(it.uri, maxDim, software = false)?.asImageBitmap() },
                 dock = find("dock")?.let { decode(it.uri, maxDim, software = false)?.asImageBitmap() },
                 linen = find("linen")?.let { decode(it.uri, 1024, software = true)?.asImageBitmap() },
                 iconFiles = icons,

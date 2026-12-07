@@ -38,6 +38,7 @@ class MainActivity : ComponentActivity() {
         hideSystemStatusBar()
 
         state = LauncherState.get(this)
+        if (state.lockEnabled) de.touch6.springboard.lock.LockControl.start(this)
         getSystemService(LauncherApps::class.java)
             .registerCallback(packageCallback, Handler(Looper.getMainLooper()))
 

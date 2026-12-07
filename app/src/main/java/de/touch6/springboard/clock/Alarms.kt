@@ -212,7 +212,12 @@ class AlarmReceiver : BroadcastReceiver() {
             }
             AlarmScheduler.ACTION_DISMISS -> Ringer.stop(ctx)
             AlarmScheduler.ACTION_SNOOZE -> Ringer.snooze(ctx, id, label)
-            else -> AlarmScheduler.rescheduleAll(ctx) // Neustart, Zeitänderung
+            else -> {
+                AlarmScheduler.rescheduleAll(ctx) // Neustart, Zeitänderung
+                if (intent.action == Intent.ACTION_BOOT_COMPLETED &&
+                    ctx.getSharedPreferences("springboard", Context.MODE_PRIVATE).getBoolean("lockEnabled", false)
+                ) de.touch6.springboard.lock.LockControl.start(ctx)
+            }
         }
     }
 }
